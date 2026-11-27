@@ -62,15 +62,24 @@ export async function createSourceRepository(provider: WatchCatalogProvider = "h
   return mongoSourceRepository(db, provider);
 }
 
+const sourceIndexes = new WeakMap<Db, Promise<void>>();
+
 export async function mongoSourceRepository(db: Db, provider: WatchCatalogProvider = "hdhub"): Promise<SourceRepository> {
   const pages = db.collection<SourcePageRecord>("watch_source_pages");
   const discovery = db.collection<DiscoveryRecord>("watch_source_discovery");
   const state = db.collection<{ _id: string; token?: string; leaseUntil: Date; lastRun?: ImportSummary }>("watch_import_state");
   // These indexes are mandatory: an importer must not quietly operate without them.
-  await Promise.all([
-    pages.createIndex({ nextCheckAt: 1 }, { name: "watch_source_due" }),
-    pages.createIndex({ "match.mediaType": 1, "match.tmdbId": 1 }, { name: "watch_source_content" }),
-  ]);
+  // Ensure them once per database per process, not on every search for every catalog.
+  let ensured = sourceIndexes.get(db);
+  if (!ensured) {
+    ensured = Promise.all([
+      pages.createIndex({ nextCheckAt: 1 }, { name: "watch_source_due" }),
+      pages.createIndex({ "match.mediaType": 1, "match.tmdbId": 1 }, { name: "watch_source_content" }),
+    ]).then(() => undefined);
+    sourceIndexes.set(db, ensured);
+    ensured.catch(() => sourceIndexes.delete(db));
+  }
+  await ensured;
   return {
     async acquire(token, now, leaseMs) {
       await state.updateOne({ _id: provider }, { $setOnInsert: { leaseUntil: new Date(0) } }, { upsert: true });

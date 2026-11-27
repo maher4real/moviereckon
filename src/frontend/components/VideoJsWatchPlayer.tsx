@@ -10,7 +10,9 @@ export interface PlaybackPosition { time: number; paused: boolean; muted: boolea
 
 const STALL_TIMEOUT_MS = 15_000;
 /** A source that has not produced metadata by now is treated as dead, not slow. */
-export const LOAD_TIMEOUT_MS = 20_000;
+export const LOAD_TIMEOUT_MS = 15_000;
+/** After this long without a first frame, say so and offer to move on now. */
+export const SLOW_LOAD_MS = 8_000;
 
 /** Label a source for the picker: its resolution if known, else "Auto" for an adaptive stream. */
 export function sourceLabel(source: DirectMediaSource, index: number) {
@@ -42,6 +44,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   const source = sources[choice];
   const playlist = source?.hlsPlaylist;
   const loaded = useRef(false);
+  const [slow, setSlow] = useState(false);
   const lastReport = useRef(0);
   const reportFailure = useRef(onFailure);
   useEffect(() => { reportFailure.current = onFailure; });
@@ -60,7 +63,8 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     if (!src || !sourceUrl) return;
     loaded.current = false;
     const timer = setTimeout(() => { if (!loaded.current) reportFailure.current(sourceUrl); }, LOAD_TIMEOUT_MS);
-    return () => clearTimeout(timer);
+    const hint = setTimeout(() => { if (!loaded.current) setSlow(true); }, SLOW_LOAD_MS);
+    return () => { clearTimeout(timer); clearTimeout(hint); setSlow(false); };
   }, [src, sourceUrl]);
   if (!source) return null;
   function rememberPosition() {
@@ -111,6 +115,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     },
     onLoadedMetadata: () => {
       loaded.current = true;
+      setSlow(false);
       const previous = positionRef.current;
       const element = video.current;
       if (!previous || !element) return;
@@ -130,6 +135,10 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
           <Video key={src} {...props} src={src}>{captions}</Video>}
       </VideoSkin>
     </VideoPlayer>}
+    {slow && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-foreground/[0.05] px-3 py-2 text-xs text-muted-foreground">
+      This stream is slow to start.
+      <button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => { setSlow(false); failed(); }}>Try another source</button>
+    </div>}
     {sources.length > 1 && <div role="radiogroup" aria-label="Video source" className="flex flex-wrap items-center gap-1.5">
       <span className="mr-1 text-xs font-medium text-muted-foreground">Source</span>
       {sources.map((item, index) => <button key={index} type="button" role="radio" aria-checked={index === choice} title={item.label}

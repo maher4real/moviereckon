@@ -2,6 +2,7 @@
  * MongoDB Connection Helper
  * Shares one connection attempt and bounded pool per Node.js function instance.
  */
+import { createHash } from "node:crypto";
 import { MongoClient, Db, ObjectId } from "mongodb";
 
 interface CachedConnection {
@@ -45,7 +46,11 @@ function getMongoConfig() {
   };
 }
 
+// Set when any index in the current bootstrap fails, so its version is not recorded.
+let indexBootstrapFailed = false;
+
 function logIndexBootstrapWarning(name: string, error: unknown) {
+  indexBootstrapFailed = true;
   const details = error instanceof Error ? error.message : String(error);
   console.warn(`Mongo index bootstrap warning (${name}): ${details}`);
 }
@@ -74,7 +79,27 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
     return globalThis.mongoIndexBootstrapPromise;
   }
 
+  // Index creation costs one round trip per index (44 today), which made every cold
+  // start wait seconds before its first query. A deployment's index list is the
+  // source of createAllIndexes, so record its hash once every index succeeded and
+  // skip the work while it is unchanged. Changing an index changes the hash.
   globalThis.mongoIndexBootstrapPromise = (async () => {
+    const version = createHash("sha256").update(createAllIndexes.toString()).digest("hex").slice(0, 16);
+    const meta = db.collection<{ _id: string; version: string; at: Date }>("_schema_meta");
+    const recorded = await Promise.resolve(meta.findOne?.({ _id: "indexes" })).catch(() => null);
+    if (recorded?.version === version) return;
+    indexBootstrapFailed = false;
+    await createAllIndexes(db);
+    if (!indexBootstrapFailed) {
+      await Promise.resolve(meta.updateOne?.({ _id: "indexes" }, { $set: { version, at: new Date() } }, { upsert: true })).catch(() => undefined);
+    }
+  })();
+
+  return globalThis.mongoIndexBootstrapPromise;
+}
+
+async function createAllIndexes(db: Db): Promise<void> {
+  {
     await createIndexSafe(db, "users", { email: 1 }, { unique: true, name: "users_email_unique" });
     await createIndexSafe(db, "users", { username: 1 }, { unique: true, name: "users_username_unique" });
     await createIndexSafe(db, "users", { role: 1 }, { name: "users_role" });
@@ -227,9 +252,7 @@ async function ensureMongoIndexes(db: Db): Promise<void> {
       expireAfterSeconds: 0,
       name: "recommendation_deliveries_ttl_expires_at",
     });
-  })();
-
-  return globalThis.mongoIndexBootstrapPromise;
+  }
 }
 
 export async function connectToDatabase(): Promise<CachedConnection> {

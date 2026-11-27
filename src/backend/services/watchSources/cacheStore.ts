@@ -31,13 +31,14 @@ function collections() {
     const checks = db.collection<CheckRecord>("watch_link_checks");
     const hosts = db.collection<HostDay>("watch_host_health");
     const catalogs = db.collection<CatalogState>("watch_catalog_state");
-    // Mongo removes expired entries itself; reads also filter on expiresAt.
-    await Promise.all([
+    // Mongo removes expired entries itself; reads also filter on expiresAt, so these
+    // TTL indexes are housekeeping: create them in the background, never in a request.
+    void Promise.all([
       searches.createIndex({ expiresAt: 1 }, { name: "watch_search_expiry", expireAfterSeconds: 0 }),
       checks.createIndex({ expiresAt: 1 }, { name: "watch_check_expiry", expireAfterSeconds: 0 }),
       hosts.createIndex({ expiresAt: 1 }, { name: "watch_host_expiry", expireAfterSeconds: 0 }),
       hosts.createIndex({ host: 1, day: 1 }, { name: "watch_host_day" }),
-    ]);
+    ]).catch(() => undefined);
     return { searches, checks, hosts, catalogs };
   })().catch((error: unknown) => { ready = undefined; throw error; });
   return ready;

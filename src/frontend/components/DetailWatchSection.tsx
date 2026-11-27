@@ -297,6 +297,8 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
           {tab === "watch" && activePlayer && <div className="mb-4 space-y-2">
             <InlineWatchOption key={activePlayer.key} title={title} selected={activePlayer} alternatives={playbackOptions} onClose={() => setActivePlayer(null)}
               progressKey={`${contentType}:${contentId}:${activePlayer.scope}`}
+              external={watch.filter((link) => (link.scope === "movie" ? "movie" : `episode:${link.season}:${link.episode}`) === activePlayer.scope)
+                .map((link) => ({ href: evidence.get(link.id)?.watchUrl || link.url, label: link.quality || "Standard" }))}
               next={next ? { label: `S${next.season} E${next.episode}`, start: goToNext } : undefined} />
             {next && <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={goToNext}>
               <SkipForward className="h-4 w-4" aria-hidden="true" />Next episode · S{next.season} E{next.episode}</Button>}

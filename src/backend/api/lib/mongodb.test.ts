@@ -140,6 +140,36 @@ describe("MongoDB function connection lifecycle", () => {
     expect(mocks.MongoClient).not.toHaveBeenCalled();
   });
 
+  it("records the index version once every index succeeds and skips the work on later cold starts", async () => {
+    const meta = { findOne: vi.fn().mockResolvedValue(null), updateOne: vi.fn().mockResolvedValue({}) };
+    database.collection.mockImplementation(((name: string) => name === "_schema_meta" ? meta : { createIndex: mocks.createIndex }) as never);
+    try {
+      const first = await import("./mongodb");
+      await first.connectToDatabase();
+      const created = mocks.createIndex.mock.calls.length;
+      expect(created).toBeGreaterThan(10);
+      expect(meta.updateOne).toHaveBeenCalledOnce();
+      const version = meta.updateOne.mock.calls[0][1].$set.version;
+
+      // A new instance whose marker matches does one lookup and no index work.
+      clearConnectionState(); vi.resetModules();
+      meta.findOne.mockResolvedValue({ _id: "indexes", version });
+      const second = await import("./mongodb");
+      await second.connectToDatabase();
+      expect(mocks.createIndex).toHaveBeenCalledTimes(created);
+
+      // A failed index leaves no marker, so the next cold start retries.
+      clearConnectionState(); vi.resetModules(); meta.updateOne.mockClear();
+      meta.findOne.mockResolvedValue(null);
+      mocks.createIndex.mockRejectedValueOnce(new Error("index build failed"));
+      const third = await import("./mongodb");
+      await third.connectToDatabase();
+      expect(meta.updateOne).not.toHaveBeenCalled();
+    } finally {
+      database.collection.mockImplementation((() => ({ createIndex: mocks.createIndex })) as never);
+    }
+  });
+
   it("preserves externally managed index deployments", async () => {
     vi.stubEnv("MONGODB_SKIP_INDEX_BOOTSTRAP", "true");
     const { connectToDatabase } = await import("./mongodb");
