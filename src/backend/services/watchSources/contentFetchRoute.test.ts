@@ -77,11 +77,20 @@ describe("session-authenticated per-title importing", () => {
     expect((await POST(request({ contentId: 321, contentType: "tv" }))).status).toBe(200);
     expect(mocks.search).toHaveBeenCalledWith(321, "tv", expect.anything());
   });
+  it("passes the exact season and episode through the streamed search", async () => {
+    const req = request({ contentId: 321, contentType: "tv", season: 2, episode: 3 });
+    req.headers.set("Accept", "application/x-ndjson");
+    expect(await (await POST(req)).text()).toContain('"type":"complete"');
+    expect(mocks.search).toHaveBeenCalledWith(321, "tv", expect.anything(), expect.any(Function),
+      expect.any(AbortSignal), { season: 2, episode: 3 }, undefined);
+  });
   it.each([
     { contentId: 42, contentType: "movie", sourceUrl: "https://other.example/post/" },
     { contentId: 42, contentType: "movie", sourceUrl: "http://127.0.0.1/private" },
     { contentId: "42", contentType: "movie" },
     { contentId: 42, contentType: "person" },
+    { contentId: 42, contentType: "movie", season: 1 },
+    { contentId: 321, contentType: "tv", episode: 1 },
   ])("rejects invalid per-content input %j", async (body) => {
     expect((await POST(request(body))).status).toBe(400);
     expect(mocks.fetch).not.toHaveBeenCalled();

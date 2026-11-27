@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { getCatalogConfigs, getImporterConfig, sourcePageUrl } from "@/backend/services/watchSources/config";
 import { previewSourcePages, runSourceImport } from "@/backend/services/watchSources/importer";
+import { recordCatalogOutcome, skippedCatalogs } from "@/backend/services/watchSources/cacheStore";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -50,9 +51,25 @@ async function execute(request: Request, manual: boolean) {
   try {
     if (input.dryRun) return json({ dryRun: true, pages: await previewSourcePages(input.urls!, config) });
     if (input.urls) return json(await runSourceImport({ urls: input.urls }, config));
-    const results = await Promise.allSettled(getCatalogConfigs(config).map((catalog) => runSourceImport({}, catalog)));
-    return json({ catalogs: results.map((result, index) => ({ provider: getCatalogConfigs(config)[index].provider || "hdhub",
-      ...(result.status === "fulfilled" ? result.value : { errors: 1, failed: true }) })) });
+    // Scheduled runs keep the title index warm: they refresh each catalog's recent
+    // posts and archive, import a batch of queued pages, and (through the catalog
+    // fetcher) save each catalog's working domain. Catalogs that keep failing are
+    // skipped for a while, exactly as in on-demand search.
+    const configured = getCatalogConfigs(config);
+    const providerOf = (catalog: (typeof configured)[number]) => catalog.provider || "hdhub";
+    const skipped = await skippedCatalogs(configured.map(providerOf));
+    const catalogs = configured.filter((catalog) => !skipped.has(providerOf(catalog)));
+    const results = await Promise.allSettled(catalogs.map((catalog) => runSourceImport({}, catalog)));
+    await Promise.all(results.map((result, index) => {
+      if (result.status === "fulfilled" && result.value.skipped) return undefined; // another run holds the lease
+      const failed = result.status === "rejected" || (result.value.discovered === 0 && result.value.processed === 0 && result.value.errors > 0);
+      return recordCatalogOutcome(providerOf(catalogs[index]), !failed);
+    }));
+    return json({ catalogs: [
+      ...results.map((result, index) => ({ provider: providerOf(catalogs[index]),
+        ...(result.status === "fulfilled" ? result.value : { errors: 1, failed: true }) })),
+      ...[...skipped].map((provider) => ({ provider, skipped: true, reason: "Recent runs failed" })),
+    ] });
   } catch {
     // Do not expose database details, API keys, or upstream HTML in public errors.
     return json({ error: "Watch source import failed; check source and database availability" }, 502);

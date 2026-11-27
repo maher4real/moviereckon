@@ -24,6 +24,20 @@ export interface AuthResponse {
 
 export type AuthErrorCode = "email_not_verified" | null;
 
+/** Server description of the pending 6-digit email verification step. */
+export interface VerificationStep {
+  email: string;
+  code_length: number;
+  expires_in_seconds: number;
+  resend_after_seconds: number;
+}
+
+export type VerifyCodeErrorCode =
+  | "code_invalid"
+  | "code_expired"
+  | "too_many_attempts"
+  | null;
+
 export interface WatchedItem {
   id: string;
   user_id: string;

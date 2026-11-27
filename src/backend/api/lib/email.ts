@@ -7,10 +7,11 @@ type SendEmailInput = {
   text: string;
 };
 
-type VerificationEmailInput = {
+type VerificationCodeEmailInput = {
   toEmail: string;
   username: string;
-  verificationUrl: string;
+  code: string;
+  expiresInMinutes: number;
 };
 
 type PasswordResetEmailInput = {
@@ -31,6 +32,29 @@ type MailerConfig = {
   replyTo: string | null;
 };
 
+/**
+ * Thrown when no mail provider is configured. Callers surface this as a real
+ * error instead of pretending an email was sent.
+ */
+export class EmailDeliveryNotConfiguredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmailDeliveryNotConfiguredError";
+  }
+}
+
+/** Thrown when the configured mail provider rejects or fails to deliver. */
+export class EmailDeliveryFailedError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "EmailDeliveryFailedError";
+  }
+}
+
+const RESEND_SMTP_HOST = "smtp.resend.com";
+const RESEND_SMTP_PORT = 465;
+const RESEND_SMTP_USER = "resend";
+
 let cachedTransporter: Transporter | null = null;
 let cachedConfigKey: string | null = null;
 let cachedVerifyPromise: Promise<void> | null = null;
@@ -48,8 +72,46 @@ function isMailerSendHost(host: string): boolean {
   return host.trim().toLowerCase() === "smtp.mailersend.net";
 }
 
-function getMailerConfig(): MailerConfig {
+function getResendMailerConfig(): MailerConfig | null {
+  const apiKey = getTrimmedEnv("RESEND_API_KEY");
+  if (!apiKey) return null;
+
+  const fromEmail = getTrimmedEnv("RESEND_FROM_EMAIL") || getTrimmedEnv("SMTP_FROM_EMAIL");
+  if (!fromEmail) {
+    throw new EmailDeliveryNotConfiguredError(
+      "RESEND_API_KEY is set but RESEND_FROM_EMAIL is missing",
+    );
+  }
+
+  const fromName = getTrimmedEnv("SMTP_FROM_NAME") || "MovieReckon";
+  return {
+    host: RESEND_SMTP_HOST,
+    port: RESEND_SMTP_PORT,
+    secure: true,
+    requireTls: false,
+    user: RESEND_SMTP_USER,
+    pass: apiKey,
+    fromEmail,
+    from: `${fromName} <${fromEmail}>`,
+    replyTo: getTrimmedEnv("SMTP_REPLY_TO_EMAIL") || null,
+  };
+}
+
+/**
+ * Resolves the mail transport. Explicit SMTP_* settings win; otherwise a
+ * RESEND_API_KEY is used through Resend's SMTP relay. With neither, sending
+ * fails with EmailDeliveryNotConfiguredError.
+ */
+export function getMailerConfig(): MailerConfig {
   const host = getTrimmedEnv("SMTP_HOST");
+  if (!host) {
+    const resendConfig = getResendMailerConfig();
+    if (resendConfig) return resendConfig;
+    throw new EmailDeliveryNotConfiguredError(
+      "No email provider configured: set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and SMTP_FROM_EMAIL, or RESEND_API_KEY and RESEND_FROM_EMAIL",
+    );
+  }
+
   const port = Number.parseInt(getTrimmedEnv("SMTP_PORT") || "587", 10);
   const user = getTrimmedEnv("SMTP_USER");
   const rawPass = getTrimmedEnv("SMTP_PASS");
@@ -63,8 +125,10 @@ function getMailerConfig(): MailerConfig {
   const secure = port === 465 ? true : (port === 587 || (mailerSend && port === 2525)) ? false : getTrimmedEnv("SMTP_SECURE") === "true";
   const requireTls = !secure && (port === 587 || (mailerSend && port === 2525));
 
-  if (!host || !Number.isFinite(port) || port <= 0 || !user || !pass || !fromEmail) {
-    throw new Error("SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM_EMAIL must be configured");
+  if (!Number.isFinite(port) || port <= 0 || !user || !pass || !fromEmail) {
+    throw new EmailDeliveryNotConfiguredError(
+      "SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM_EMAIL must be configured",
+    );
   }
 
   return {
@@ -155,25 +219,45 @@ function renderEmailShell(title: string, body: string, actionLabel: string, acti
 </html>`;
 }
 
-function renderVerificationEmail(input: VerificationEmailInput) {
+function renderVerificationCodeEmail(input: VerificationCodeEmailInput) {
   const safeUsername = escapeHtml(input.username || "there");
-  const body = `
-    <p style="margin:0 0 12px;">Hi ${safeUsername},</p>
-    <p style="margin:0 0 12px;">Verify your email address to activate your MovieReckon account.</p>
-    <p style="margin:0;">This link expires in 1 hour. If you did not create this account, you can ignore this email.</p>
-  `;
+  const safeCode = escapeHtml(input.code);
+  const minutes = input.expiresInMinutes;
 
   return {
-    subject: "Verify your MovieReckon email",
-    html: renderEmailShell("Verify your email", body, "Verify email", input.verificationUrl),
+    subject: `${input.code} is your MovieReckon verification code`,
+    html: `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:0;background:#09090b;font-family:Arial,sans-serif;color:#f4f4f5;">
+    <div style="max-width:560px;margin:0 auto;padding:32px 20px;">
+      <div style="border:1px solid rgba(255,255,255,0.1);border-radius:24px;background:#111114;padding:32px;">
+        <div style="font-size:28px;font-weight:700;letter-spacing:0.02em;margin-bottom:12px;color:#ffffff;">
+          MovieReckon
+        </div>
+        <h1 style="font-size:24px;line-height:1.3;margin:0 0 16px;color:#ffffff;">Your verification code</h1>
+        <div style="font-size:15px;line-height:1.7;color:#d4d4d8;margin-bottom:24px;">
+          <p style="margin:0 0 12px;">Hi ${safeUsername},</p>
+          <p style="margin:0;">Enter this code in MovieReckon to verify your email address.</p>
+        </div>
+        <div style="font-size:36px;font-weight:700;letter-spacing:0.4em;color:#ffffff;background:#1c1c21;border-radius:16px;padding:18px 0;text-align:center;font-family:'Courier New',monospace;">
+          ${safeCode}
+        </div>
+        <p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#a1a1aa;">
+          This code expires in ${minutes} minutes. If you did not create a MovieReckon account, you can ignore this email.
+        </p>
+      </div>
+    </div>
+  </body>
+</html>`,
     text: [
       `Hi ${input.username || "there"},`,
       "",
-      "Verify your email address to activate your MovieReckon account.",
-      input.verificationUrl,
+      "Your MovieReckon verification code is:",
       "",
-      "This link expires in 1 hour.",
-      "If you did not create this account, you can ignore this email.",
+      input.code,
+      "",
+      `This code expires in ${minutes} minutes.`,
+      "If you did not create a MovieReckon account, you can ignore this email.",
     ].join("\n"),
   };
 }
@@ -204,7 +288,16 @@ function renderPasswordResetEmail(input: PasswordResetEmailInput) {
 async function sendEmail(input: SendEmailInput): Promise<void> {
   const transporter = getTransporter();
   const config = getMailerConfig();
-  await ensureTransporterReady();
+
+  try {
+    await ensureTransporterReady();
+  } catch (error) {
+    cachedVerifyPromise = null;
+    throw new EmailDeliveryFailedError(
+      `Could not connect to the mail server (${config.host}). Check the SMTP or Resend credentials.`,
+      { cause: error },
+    );
+  }
 
   try {
     await transporter.sendMail({
@@ -220,12 +313,12 @@ async function sendEmail(input: SendEmailInput): Promise<void> {
       ? " Verify that SMTP_FROM_EMAIL uses a verified sender domain for MailerSend."
       : "";
     const message = `SMTP delivery failed.${providerHint}`;
-    throw new Error(message, { cause: error });
+    throw new EmailDeliveryFailedError(message, { cause: error });
   }
 }
 
-export async function sendVerificationEmail(input: VerificationEmailInput): Promise<void> {
-  const rendered = renderVerificationEmail(input);
+export async function sendVerificationCodeEmail(input: VerificationCodeEmailInput): Promise<void> {
+  const rendered = renderVerificationCodeEmail(input);
   await sendEmail({
     to: input.toEmail,
     subject: rendered.subject,
@@ -233,6 +326,8 @@ export async function sendVerificationEmail(input: VerificationEmailInput): Prom
     text: rendered.text,
   });
 }
+
+export { renderVerificationCodeEmail };
 
 export async function sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void> {
   const rendered = renderPasswordResetEmail(input);

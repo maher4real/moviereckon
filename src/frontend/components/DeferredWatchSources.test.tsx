@@ -3,11 +3,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContentWatchSources, FetchContentSourcesResult, SourceSearchEvent, WatchSourceLink } from "@/shared/types/watchSources";
 import DeferredWatchSources from "./DeferredWatchSources";
+import { resetCheckBudgetForTests } from "@/frontend/hooks/useWorkingWatchLinks";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), search: vi.fn(), check: vi.fn(), resolve: vi.fn() }));
-vi.mock("@/frontend/lib/mongodbClient", () => ({ getWatchSources: mocks.read, searchWatchLinks: mocks.search, checkWatchLinks: mocks.check, resolveWatchLink: mocks.resolve }));
+vi.mock("@/frontend/lib/mongodbClient", () => ({ getHostHealth: async () => ({}), getWatchSources: mocks.read, searchWatchLinks: mocks.search, checkWatchLinks: mocks.check, resolveWatchLink: mocks.resolve }));
 vi.mock("./VideoJsWatchPlayer", () => ({
-  default: ({ sources }: { sources: { url: string }[] }) => <div data-testid="videojs-player">{sources[0].url}</div>,
+  default: ({ sources, onFailure, onEnded, positionRef }: { sources: { url: string }[]; onFailure: (url: string) => void; onEnded?: () => void;
+    positionRef: { current: { time: number } | null } }) =>
+    <div data-testid="videojs-player" data-start={positionRef.current?.time ?? 0}>{sources[0].url}
+      <button onClick={() => onFailure(sources[0].url)}>Simulate playback error</button>
+      <button onClick={() => onEnded?.()}>Simulate end</button></div>,
 }));
 let client: QueryClient;
 const content: ContentWatchSources = { contentId: 42, contentType: "movie", sources: [] };
@@ -18,6 +23,7 @@ const populated: ContentWatchSources = { ...content, sources: [{ provider: "hdhu
   { ...link, id: "download", kind: "download", label: "File", url: "https://hubcdn.club/file/example", host: "hubcdn.club" }] }] };
 
 beforeEach(() => {
+  resetCheckBudgetForTests();
   vi.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mocks.check.mockImplementation(async (_identity, ids) => ids.map((id: string) => ({ linkId: id, url: populated.sources[0].links.find((item) => item.id === id)?.url,
@@ -84,7 +90,7 @@ describe("watch source popup", () => {
     mocks.search.mockImplementation((_identity, emit) => { notify = emit; return new Promise(() => {}); });
     render(view()); await open();
     act(() => notify({ type: "progress", completed: 3, total: 8, message: "Searching catalogs…" }));
-    expect(screen.getByRole("progressbar", { name: "Searching catalogs" })).toHaveAttribute("value", "3");
+    expect(screen.getByRole("progressbar", { name: "Searching catalogs" })).toHaveAttribute("aria-valuenow", "3");
     fireEvent.click(screen.getByRole("button", { name: "Stop search" }));
     expect(await screen.findByText(/Search stopped/)).toBeInTheDocument();
     expect(mocks.search.mock.calls[0][2].aborted).toBe(true);
@@ -109,12 +115,106 @@ describe("watch source popup", () => {
     expect(screen.queryByTestId("videojs-player")).not.toBeInTheDocument();
   });
 
+  it("starts the best verified stream from Play best without opening the Watch tab first", async () => {
+    mocks.read.mockResolvedValue(populated);
+    mocks.check.mockResolvedValue([{ linkId: link.id, url: link.url, available: true, playable: true,
+      checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] }]);
+    const url = "https://media.example/best.m3u8";
+    mocks.resolve.mockResolvedValue([{ url, format: "hls", label: "1080p" }]);
+    render(view(430));
+    await open();
+    expect(screen.getByRole("tab", { name: /Download/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(await screen.findByRole("button", { name: /Play best: 1080p/ }));
+    expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByTestId("videojs-player")).toHaveTextContent(url);
+    expect(screen.queryByRole("button", { name: /Play best/ })).not.toBeInTheDocument();
+  });
+
+  it("refreshes once, then falls back to another verified link for the same episode", async () => {
+    const first = { ...link, id: "first", scope: "episode" as const, season: 1, episode: 1 };
+    const second = { ...first, id: "second", url: "https://hdstream4u.com/file/abcdefgh2345" };
+    const neighbor = { ...first, id: "neighbor", episode: 2, url: "https://hdstream4u.com/file/abcdefgh3456" };
+    mocks.read.mockResolvedValue({ contentId: 421, contentType: "tv", sources: [{ ...populated.sources[0], links: [first, neighbor, second] }] });
+    mocks.check.mockResolvedValue([first, neighbor, second].map(({ id, url }) => ({
+      linkId: id, url, available: true, playable: true, checkedAt: new Date().toISOString(),
+      validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [],
+    })));
+    const initial = "https://media.example/initial.m3u8";
+    const refreshed = "https://media.example/refreshed.m3u8";
+    const fallback = "https://media.example/fallback.m3u8";
+    for (const url of [initial, refreshed, fallback]) {
+      mocks.resolve.mockResolvedValueOnce([{ url, format: "hls", label: "1080p" }]);
+    }
+    render(<QueryClientProvider client={client}><DeferredWatchSources contentId={421} title="Example" contentType="tv" /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
+    await screen.findByRole("tab", { name: /Watch/ });
+    showTab(/Watch/);
+    const buttons = await screen.findAllByRole("button", { name: "Play here" });
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByTestId("videojs-player")).toHaveTextContent(initial);
+    fireEvent.click(screen.getByRole("button", { name: "Simulate playback error" }));
+    expect(await screen.findByText(refreshed)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Simulate playback error" }));
+    expect(await screen.findByText(fallback)).toBeInTheDocument();
+    expect(screen.getByText(/switched to another verified source/)).toBeInTheDocument();
+    expect(mocks.resolve.mock.calls.map((call) => call[1])).toEqual(["first", "first", "second"]);
+  });
+
+  it("prefetches the next episode while one plays, then starts it from Next episode", async () => {
+    const ep1 = { ...link, id: "ep1", scope: "episode" as const, season: 1, episode: 1 };
+    const ep2 = { ...ep1, id: "ep2", episode: 2, url: "https://hdstream4u.com/file/abcdefgh3456" };
+    mocks.read.mockResolvedValue({ contentId: 422, contentType: "tv", sources: [{ ...populated.sources[0], links: [ep1, ep2] }] });
+    mocks.search.mockResolvedValue({ ...result, content: { contentId: 422, contentType: "tv", sources: [{ ...populated.sources[0], links: [ep1, ep2] }] } });
+    mocks.check.mockImplementation(async (_identity, ids: string[]) => ids.map((id) => ({ linkId: id, url: [ep1, ep2].find((item) => item.id === id)!.url,
+      available: true, playable: true, checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] })));
+    mocks.resolve.mockImplementation(async (_identity, id: string) => [{ url: `https://media.example/${id}.m3u8`, format: "hls", label: "1080p" }]);
+    render(<QueryClientProvider client={client}><DeferredWatchSources contentId={422} title="Example" contentType="tv" variant="episode"
+      season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 2 }]} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Play best/ }));
+    expect(await screen.findByTestId("videojs-player")).toHaveTextContent("ep1.m3u8");
+    // Episode 2 is searched and checked in the background while episode 1 plays.
+    await waitFor(() => expect(mocks.search).toHaveBeenCalledWith({ contentId: 422, contentType: "tv", season: 1, episode: 2 }, expect.any(Function), expect.any(AbortSignal)));
+    await waitFor(() => expect(mocks.check.mock.calls.some((call) => call[1].includes("ep2"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Next episode · S1 E2/ }));
+    expect(await screen.findByText("ep2.m3u8", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Episode" })).toHaveValue("2");
+  });
+
+  it("resumes where this device left off and counts down to the next episode at the end", async () => {
+    localStorage.setItem("mr:watch-progress:tv:423:episode:1:1", JSON.stringify({ time: 1384, duration: 3000, updatedAt: Date.now() }));
+    const ep1 = { ...link, id: "ep1", scope: "episode" as const, season: 1, episode: 1 };
+    const ep2 = { ...ep1, id: "ep2", episode: 2, url: "https://hdstream4u.com/file/abcdefgh3456" };
+    const saved = { contentId: 423, contentType: "tv" as const, sources: [{ ...populated.sources[0], links: [ep1, ep2] }] };
+    mocks.read.mockResolvedValue(saved);
+    mocks.search.mockResolvedValue({ ...result, content: saved });
+    mocks.check.mockImplementation(async (_identity, ids: string[]) => ids.map((id) => ({ linkId: id, url: [ep1, ep2].find((item) => item.id === id)!.url,
+      available: true, playable: true, checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] })));
+    mocks.resolve.mockImplementation(async (_identity, id: string) => [{ url: `https://media.example/${id}.m3u8`, format: "hls", label: "1080p" }]);
+    render(<QueryClientProvider client={client}><DeferredWatchSources contentId={423} title="Example" contentType="tv" variant="episode"
+      season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 2 }]} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Play best/ }));
+    expect(await screen.findByTestId("videojs-player")).toHaveAttribute("data-start", "1384");
+    expect(screen.getByText("23:04")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(await screen.findByTestId("videojs-player")).toHaveAttribute("data-start", "0");
+    fireEvent.click(screen.getByRole("button", { name: "Simulate end" }));
+    expect(screen.getByText(/Up next:/)).toHaveTextContent("Up next: S1 E2 in 10s");
+    fireEvent.click(screen.getByRole("button", { name: "Play now" }));
+    expect(await screen.findByText("ep2.m3u8", { exact: false })).toBeInTheDocument();
+    localStorage.clear();
+  });
+
   it("opens Watch on the requested episode and lists episodes before any files are found", async () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
       variant="episode" season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
     expect(await screen.findByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
     fireEvent.change(screen.getByRole("combobox", { name: "Episode" }), { target: { value: "3" } });
+    await waitFor(() => expect(mocks.search).toHaveBeenLastCalledWith(
+      { contentId: 42009, contentType: "tv", season: 1, episode: 3 }, expect.any(Function), expect.any(AbortSignal), false,
+    ));
     fireEvent.click(await screen.findByText("Try an external player"));
     expect(screen.getByRole("link", { name: "Open player in new tab" })).toHaveAttribute("href", "https://vidlink.pro/tv/42009/1/3");
     showTab(/Download/);
@@ -135,6 +235,8 @@ describe("watch source popup", () => {
     mocks.search.mockImplementation(() => new Promise(() => {}));
     fireEvent.click(screen.getByRole("button", { name: "Search again" }));
     await waitFor(() => expect(mocks.search).toHaveBeenCalledTimes(2));
+    // The first open may use a recent search; "Search again" always crawls fresh.
+    expect(mocks.search.mock.calls[0][3]).toBe(false); expect(mocks.search.mock.calls[1][3]).toBe(true);
     const signal = mocks.search.mock.calls[1][2] as AbortSignal;
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(signal.aborted).toBe(true);

@@ -31,7 +31,6 @@ const STATIC_ROUTES: Record<string, StaticRoute> = {
   "/auth": { title: "Sign in", description: "Sign in or create a MovieReckon account." },
   "/forgot-password": { title: "Forgot password", description: "Reset your MovieReckon password." },
   "/reset-password": { title: "Reset password", description: "Choose a new MovieReckon password." },
-  "/verify-email": { title: "Verify email", description: "Confirm your MovieReckon email address." },
   "/home": { title: "Home", description: "Trending, new and recommended movies and series." },
   "/movies": { title: "Movies", description: "Browse movies by category, genre, year and language." },
   "/series": { title: "TV Series", description: "Browse series by category, platform, genre and language." },

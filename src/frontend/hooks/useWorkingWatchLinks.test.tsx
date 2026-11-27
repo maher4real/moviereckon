@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchLinkCheck, WatchSourceLink } from "@/shared/types/watchSources";
 const mocks = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock("@/frontend/lib/mongodbClient", () => ({ checkWatchLinks: mocks.check }));
-import { useWorkingWatchLinks } from "./useWorkingWatchLinks";
+import { hostScore, resetCheckBudgetForTests, useWorkingWatchLinks } from "./useWorkingWatchLinks";
 const base: WatchSourceLink = { id: "ep1", label: "720p", url: "https://hubcdn.club/file/episode1", host: "hubcdn.club", kind: "download",
   verification: "unverified", quality: "720p", resolution: 720, codec: "H.264", bitDepth: null, size: null,
   formats: [], languages: [], scope: "episode", season: 1, episode: 1, episodeEnd: null };
 let id = 1000;
-beforeEach(() => { vi.resetAllMocks(); id++; });
+beforeEach(() => { vi.resetAllMocks(); resetCheckBudgetForTests(); id++; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 const identity = () => ({ contentId: id, contentType: "tv" as const });
 const result = (link = base, available = true, seconds = 120): WatchLinkCheck => ({ linkId: link.id, url: link.url, available, downloads: [],
@@ -35,17 +35,50 @@ describe("working-only source lists", () => {
     renderHook(() => useWorkingWatchLinks([...first, alternate], identity()));
     expect(mocks.check.mock.calls[0][1]).toEqual(["first0", "alternate", "first1", "first2"]);
   });
-  it("checks every batch after finding working links and continues past a failed batch", async () => {
+  it("checks batches in parallel and continues past a failed batch", async () => {
     vi.useFakeTimers();
     const links = Array.from({ length: 12 }, (_, index) => ({ ...base, id: `mirror${index}`, url: `https://hubcdn.club/file/mirror${index}` }));
     const batchResult = async (_identity: unknown, ids: string[]) => ids.map((id) => result(links.find((link) => link.id === id)!));
     mocks.check.mockImplementationOnce(batchResult).mockRejectedValueOnce(new Error("Temporary failure")).mockImplementation(batchResult);
     const hook = renderHook(() => useWorkingWatchLinks(links, identity()));
-    await act(async () => { await Promise.resolve(); }); expect(hook.result.current.confirmed).toHaveLength(4);
-    await act(async () => { await vi.advanceTimersByTimeAsync(6500); });
+    // Batches run in parallel rather than waiting on a fixed delay between them.
     expect(mocks.check).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(mocks.check.mock.calls.flatMap((call) => call[1])).toEqual(links.map((link) => link.id));
     expect(hook.result.current.confirmed).toHaveLength(8); expect(hook.result.current.isChecking).toBe(false);
+  });
+  it("checks the highest quality links first, still spreading hosts within a quality", () => {
+    const sd = { ...base, id: "sd", resolution: 480, quality: "480p", url: "https://hubcdn.club/file/sd" };
+    const hd = Array.from({ length: 3 }, (_, i) => ({ ...base, id: `hd${i}`, url: `https://hubcdn.club/file/hd${i}` }));
+    const uhd = { ...base, id: "uhd", resolution: 2160, quality: "2160p", url: "https://hubcdn.club/file/uhd" };
+    const other = { ...base, id: "other", host: "hdstream4u.com", kind: "watch" as const, url: "https://hdstream4u.com/file/abcdefghijkl" };
+    mocks.check.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useWorkingWatchLinks([sd, ...hd, uhd, other], identity()));
+    expect(mocks.check.mock.calls[0][1]).toEqual(["uhd", "hd0", "other", "hd1"]);
+    expect(mocks.check.mock.calls[1][1]).toEqual(["hd2", "sd"]);
+  });
+  it("checks hosts that keep failing last and prefers working hosts within a quality", () => {
+    const dead = { ...base, id: "dead", resolution: 1080, quality: "1080p", host: "dead.example", url: "https://hubcdn.club/file/dead" };
+    const good = { ...base, id: "good", host: "hdstream4u.com", kind: "watch" as const, url: "https://hdstream4u.com/file/abcdefghijkl" };
+    mocks.check.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useWorkingWatchLinks([dead, base, good], identity(), false,
+      { "dead.example": { ok: 0, fail: 9 }, "hdstream4u.com": { ok: 8, fail: 1 }, "hubcdn.club": { ok: 1, fail: 3 } }));
+    expect(mocks.check.mock.calls[0][1]).toEqual(["good", base.id, "dead"]);
+    expect(hostScore({ "a.example": { ok: 0, fail: 5 } }, "a.example").failing).toBe(false);
+    expect(hostScore(undefined, "new.example").rate).toBe(0.5);
+  });
+  it("keeps in-flight checks when search adds more links instead of repeating them", async () => {
+    let finish!: (checks: WatchLinkCheck[]) => void;
+    mocks.check.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; })).mockResolvedValue([]);
+    const added = { ...base, id: "added", url: "https://hubcdn.club/file/added" };
+    const hook = renderHook(({ links }) => useWorkingWatchLinks(links, identity()), { initialProps: { links: [base] } });
+    const signal = mocks.check.mock.calls[0][2] as AbortSignal;
+    hook.rerender({ links: [base, added] });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(signal.aborted).toBe(false);
+    expect(mocks.check.mock.calls.map((call) => call[1])).toEqual([[base.id], [added.id]]);
+    await act(async () => finish([result()]));
+    expect(hook.result.current.confirmed.map((item) => item.link.id)).toEqual([base.id]);
   });
   it("reuses fresh checks but never reuses another title or changed destination", async () => {
     mocks.check.mockResolvedValue([result()]);
@@ -64,7 +97,8 @@ describe("working-only source lists", () => {
     const next = { ...base, id: "ep2", episode: 2, url: "https://hubcdn.club/file/episode2" };
     const hook = renderHook(({ link }) => useWorkingWatchLinks([link], identity()), { initialProps: { link: base } });
     const signal = mocks.check.mock.calls[0][2] as AbortSignal;
-    hook.rerender({ link: next }); expect(signal.aborted).toBe(true);
+    hook.rerender({ link: next });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); expect(signal.aborted).toBe(true);
     await act(async () => finish([result()])); expect(hook.result.current.confirmed).toEqual([]);
   });
   it("removes expired checks while a new validation is pending", async () => {

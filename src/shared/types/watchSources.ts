@@ -2,6 +2,11 @@ export type WatchCatalogProvider = "hdhub" | "4khdhub" | "moviesmod" | "bollyfli
 
 export type SourceMediaType = "movie" | "tv";
 
+export interface WatchSearchScope {
+  season: number;
+  episode?: number;
+}
+
 export interface WatchSourceIdentity {
   contentId: number;
   contentType: SourceMediaType;
@@ -84,6 +89,11 @@ export interface FetchContentSourcesResult {
   content: ContentWatchSources;
   importedPages: number;
   errors: number;
+  /** Served from a recent complete search instead of crawling catalogs again. */
+  cached?: boolean;
+  searchedAt?: string;
+  /** Catalogs left out because their recent searches all failed. */
+  skipped?: string[];
 }
 
 export type SourceSearchEvent =

@@ -3,22 +3,24 @@
  * Routes: /api/auth/login, /api/auth/register, /api/auth/refresh, /api/auth/me,
  * /api/auth/logout, /api/auth/availability, /api/auth/google-start, /api/auth/google-callback,
  * /api/auth/google-one-tap,
- * /api/auth/verify-email, /api/auth/resend-verification, /api/auth/forgot-password,
- * /api/auth/reset-password
+ * /api/auth/verify-email (6-digit code), /api/auth/resend-verification (new code),
+ * /api/auth/forgot-password, /api/auth/reset-password
  */
 import type { VercelRequest, VercelResponse } from "./lib/http";
 import { installGlobalSafeLogging } from "@/shared/lib/safeLogging";
 import availabilityHandler from "./_handlers/auth/availability.js";
 import loginHandler from "./_handlers/auth/login.js";
-import registerHandler from "./_handlers/auth/register.js";
 import refreshHandler from "./_handlers/auth/refresh.js";
 import meHandler from "./_handlers/auth/me.js";
 import logoutHandler from "./_handlers/auth/logout.js";
 import googleStartHandler from "./_handlers/auth/google-start.js";
 import googleCallbackHandler from "./_handlers/auth/google-callback.js";
 import googleOneTapHandler from "./_handlers/auth/google-one-tap.js";
-import verifyEmailHandler from "./_handlers/auth/verify-email.js";
 import resendVerificationHandler from "./_handlers/auth/resend-verification.js";
+import {
+  buildVerificationStep,
+  deliverVerificationCode,
+} from "./_handlers/auth/verification-code-delivery.js";
 import forgotPasswordHandler from "./_handlers/auth/forgot-password.js";
 import resetPasswordHandler from "./_handlers/auth/reset-password.js";
 import {
@@ -37,6 +39,14 @@ import {
   enforceLoginForwardingPolicy,
   enforceRegistrationForwardingPolicy,
 } from "./lib/auth-forwarding-policy.js";
+import {
+  deleteUnverifiedAccount,
+  findEmailAccount,
+  verifyEmailCode,
+} from "./lib/email-verification-service.js";
+import { normalizeVerificationCode } from "./lib/email-verification-code.js";
+import { sanitizeEmailAddress } from "./lib/input.js";
+import { enforceRequestRateLimit, hashRateLimitValue } from "./lib/request-rate-limit.js";
 
 installGlobalSafeLogging();
 
@@ -172,6 +182,40 @@ function betterAuthError(payload: unknown, fallback = "Authentication failed"): 
 
   return fallback;
 }
+
+function betterAuthErrorCode(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return "";
+  const container = payload as Record<string, unknown>;
+  if (typeof container.code === "string") return container.code;
+  if (container.error && typeof container.error === "object") {
+    const nested = (container.error as Record<string, unknown>).code;
+    if (typeof nested === "string") return nested;
+  }
+  return "";
+}
+
+const VERIFY_CODE_ERRORS = {
+  expired: {
+    status: 400,
+    code: "code_expired",
+    error: "This code has expired. Request a new one.",
+  },
+  invalid: {
+    status: 400,
+    code: "code_invalid",
+    error: "That code is incorrect. Check the email and try again.",
+  },
+  too_many_attempts: {
+    status: 429,
+    code: "too_many_attempts",
+    error: "Too many incorrect attempts. Request a new code.",
+  },
+  not_found: {
+    status: 400,
+    code: "code_invalid",
+    error: "That code is incorrect. Check the email and try again.",
+  },
+} as const;
 
 function normalizeDate(value: unknown): string | null {
   if (typeof value === "string") return value;
@@ -358,18 +402,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     switch (route) {
       case "login":
         return loginHandler(req, res);
-      case "register":
-        return registerHandler(req, res);
       case "refresh":
         return refreshHandler(req, res);
       case "me":
         return meHandler(req, res);
       case "logout":
         return logoutHandler(req, res);
-      case "verify-email":
-        return verifyEmailHandler(req, res);
-      case "resend-verification":
-        return resendVerificationHandler(req, res);
       case "forgot-password":
         return forgotPasswordHandler(req, res);
       case "reset-password":
@@ -393,6 +431,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
           forwardAndReturnCookies(result);
 
+          if (!result.ok && betterAuthErrorCode(result.payload) === "EMAIL_NOT_VERIFIED") {
+            // The password was correct (Better Auth checks it first); the
+            // address is unproven, so send a code and show the code step.
+            const account = await findEmailAccount(validated.email);
+            const outcome =
+              account.state === "unverified"
+                ? await deliverVerificationCode(req, {
+                    email: validated.email,
+                    username: account.username,
+                  })
+                : null;
+            const resendAfter =
+              outcome?.status === "cooldown" ? outcome.retryAfterSeconds : undefined;
+
+            return res.status(403).json({
+              error:
+                outcome?.status === "failed"
+                  ? outcome.message
+                  : `Verify your email to sign in. Enter the 6-digit code sent to ${validated.email}.`,
+              code: "email_not_verified",
+              verification_sent: outcome?.status === "sent",
+              verification: buildVerificationStep(validated.email, resendAfter),
+            });
+          }
+
           if (!result.ok) {
             return res
               .status(result.status)
@@ -413,9 +476,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
       case "register": {
+        const validated = await enforceRegistrationForwardingPolicy(req, res);
+        if (!validated) return;
+
         try {
-          const validated = await enforceRegistrationForwardingPolicy(req, res);
-          if (!validated) return;
+          // With verification required, Better Auth answers a duplicate
+          // sign-up with a synthetic user; check first so we can say so.
+          const existing = await findEmailAccount(validated.email);
+          if (existing.state !== "missing") {
+            return res.status(400).json({
+              error:
+                existing.state === "unverified"
+                  ? "This email is registered but not verified yet. Sign in to get a new verification code."
+                  : "Email already registered",
+            });
+          }
+
           const result = await callBetterAuth(req, "/sign-up/email", {
             method: "POST",
             body: {
@@ -437,18 +513,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(500).json({ error: "Invalid authentication response" });
           }
 
-          const requiresEmailVerification = userPayload.user.emailVerified !== true;
+          const outcome = await deliverVerificationCode(req, {
+            email: validated.email,
+            username: validated.username,
+          });
+
+          if (outcome.status !== "sent") {
+            // Without a delivered code the account can never be verified, so
+            // remove it and let the user sign up again.
+            await deleteUnverifiedAccount(userPayload.user.id).catch((error) => {
+              console.error("Failed to remove unverified account:", error);
+            });
+            if (outcome.status === "cooldown") {
+              res.setHeader("Retry-After", String(outcome.retryAfterSeconds));
+              return res.status(429).json({
+                error: `Too many verification emails for this address. Try again in ${outcome.retryAfterSeconds} seconds.`,
+                code: "resend_cooldown",
+                retry_after_seconds: outcome.retryAfterSeconds,
+              });
+            }
+            return res.status(outcome.httpStatus).json({
+              error: outcome.message,
+              code: outcome.code,
+            });
+          }
 
           return res.status(201).json({
-            ...(result.payload as Record<string, unknown>),
-            ...(userPayload),
-            requires_email_verification: requiresEmailVerification,
-            message: requiresEmailVerification
-              ? "Account created. Check your email to verify your address before signing in."
-              : "Account created successfully.",
+            user: null,
+            requires_email_verification: true,
+            verification: buildVerificationStep(validated.email),
+            message: `We sent a 6-digit code to ${validated.email}. Enter it to finish creating your account.`,
           });
-        } catch {
-          return fallbackLegacyAuth();
+        } catch (error) {
+          if (error instanceof RateLimitUnavailableError) throw error;
+          console.error("Registration error:", error);
+          return res.status(503).json({
+            error: "Sign up is temporarily unavailable. Please try again shortly.",
+          });
         }
       }
       case "refresh": {
@@ -524,58 +625,71 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       case "google-one-tap":
         return googleOneTapHandler(req, res);
       case "verify-email": {
-        const token =
-          typeof req.body?.token === "string" ? req.body.token : "";
-
-        if (!token) {
-          return res.status(400).json({ error: "Invalid or expired verification link." });
+        if (method !== "POST") {
+          return res.status(405).json({ error: "Method not allowed" });
+        }
+        const email = sanitizeEmailAddress(req.body?.email);
+        const code = normalizeVerificationCode(req.body?.code);
+        if (!email || !code) {
+          return res.status(400).json({
+            error: "Enter the 6-digit code from your email.",
+            code: "code_invalid",
+          });
         }
 
-        try {
-          const result = await callBetterAuth(req, "/verify-email", {
-            method: "GET",
-            query: { token },
-          });
-          forwardAndReturnCookies(result);
-
-          if (!result.ok) {
-            return res.status(400).json({
-              error: betterAuthError(result.payload),
-            });
-          }
-
-          return res.status(200).json({
-            message: "Email verified successfully.",
-            alreadyVerified: false,
-          });
-        } catch {
-          return fallbackLegacyAuth();
+        if (
+          await enforceRequestRateLimit({
+            req,
+            res,
+            route: "auth_verify_email",
+            reason: "verify_email_code_limit",
+            errorMessage: "Too many verification attempts. Please wait and try again.",
+            minRetryAfterSeconds: 60,
+            rules: [
+              {
+                key: `auth:verify-email-code:ip:${getClientIp(req)}`,
+                maxRequests: 30,
+                windowMs: 60 * 60 * 1000,
+                metadataKey: "ip",
+              },
+              {
+                key: `auth:verify-email-code:email:${hashRateLimitValue(email)}`,
+                maxRequests: 15,
+                windowMs: 60 * 60 * 1000,
+                metadataKey: "email",
+              },
+            ],
+          })
+        ) {
+          return;
         }
+
+        const verified = await verifyEmailCode({
+          email,
+          code,
+          cookieHeader: getSingleHeader(req.headers, "cookie"),
+        });
+
+        if (!verified.ok) {
+          const failure = VERIFY_CODE_ERRORS[verified.reason];
+          return res.status(failure.status).json({ error: failure.error, code: failure.code });
+        }
+
+        if (verified.setCookies.length > 0) {
+          res.setHeader("Set-Cookie", verified.setCookies);
+        }
+        const userPayload = mapUserBody({ user: verified.user });
+        return res.status(200).json({
+          ...(userPayload ?? { user: null }),
+          session: "cookie",
+          message: "Email verified.",
+        });
       }
-      case "resend-verification": {
-        const email =
-          typeof req.body?.email === "string" ? req.body.email : "";
-        try {
-          const result = await callBetterAuth(req, "/send-verification-email", {
-            method: "POST",
-            body: { email },
-          });
-          forwardAndReturnCookies(result);
-
-          if (!result.ok) {
-            return res
-              .status(result.status)
-              .json({ error: betterAuthError(result.payload) });
-          }
-
-          return res.status(200).json({
-            message:
-              "If the account exists and still needs verification, we sent a fresh verification email.",
-          });
-        } catch {
-          return resendVerificationHandler(req, res);
+      case "resend-verification":
+        if (method !== "POST") {
+          return res.status(405).json({ error: "Method not allowed" });
         }
-      }
+        return resendVerificationHandler(req, res);
       case "forgot-password": {
         const email =
           typeof req.body?.email === "string" ? req.body.email : "";

@@ -12,9 +12,13 @@
     "src/pages/api/admin/**/*.ts": { "maxDuration": 30 },
     "src/pages/api/user/**/*.ts": { "maxDuration": 300 }
   },
-  "crons": [
-    { "path": "/api/import/watch-sources", "schedule": "0 0 * * *" }
-  ],
+  "schedules": {
+    "watch-source-import": {
+      "schedule": "*/30 * * * *",
+      "path": "/api/import/watch-sources",
+      "requestMethod": "GET"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

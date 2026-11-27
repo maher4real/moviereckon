@@ -4,7 +4,7 @@ import type { VercelRequest } from "./http";
 const EMAIL_TOKEN_TTL_MS = 60 * 60 * 1000;
 const EMAIL_TOKEN_SIZE_BYTES = 32;
 
-export type EmailTokenPurpose = "verify-email" | "reset-password";
+export type EmailTokenPurpose = "reset-password";
 
 type EmailVerificationShape = Record<string, unknown> & {
   emailVerified?: unknown;
@@ -91,19 +91,6 @@ export function isEmailTokenExpired(value: unknown): boolean {
   return expiresAtMs < Date.now();
 }
 
-export function buildEmailVerificationUrl(
-  req: VercelRequest,
-  rawToken: string,
-  email: string,
-): string {
-  const baseUrl = getAppUrl(req);
-  const params = new URLSearchParams({
-    token: rawToken,
-    email,
-  });
-  return `${baseUrl}/verify-email?${params.toString()}`;
-}
-
 export function buildPasswordResetUrl(
   req: VercelRequest,
   rawToken: string,
@@ -141,20 +128,6 @@ export function buildVerifiedEmailUpdate(now: string) {
     email_verified: true,
     emailVerifiedAt: now,
     email_verified_at: now,
-  };
-}
-
-export function buildPendingVerificationUpdate(
-  tokenHash: string,
-  expiresAt: string,
-) {
-  return {
-    emailVerified: false,
-    email_verified: false,
-    emailVerifiedAt: null,
-    email_verified_at: null,
-    verificationTokenHash: tokenHash,
-    verificationTokenExpiresAt: expiresAt,
   };
 }
 

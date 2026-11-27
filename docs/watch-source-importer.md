@@ -25,12 +25,16 @@ so discovery uses the published `/sitemap.xml` post indexes, supplemented by the
 are queued. Request timeouts, response size limits and redirect restrictions
 bound fetches. The importer does not execute source scripts or fetch video files.
 
-`vercel.json` schedules one daily production invocation at 00:00 UTC. This works
-with [Vercel Hobby's daily cron limit](https://vercel.com/docs/cron-jobs/usage-and-pricing). For hourly imports on a plan supporting
-them, change the schedule to `0 * * * *`. An external scheduler can also call
-the protected GET endpoint hourly. Vercel sends `Authorization: Bearer CRON_SECRET`
-automatically, as described in [Vercel's cron authentication documentation](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs); an external scheduler must supply that header. Local development
-does not run cron automatically.
+`vercel.json` declares a [Vercel Schedule](https://vercel.com/docs/schedules) named
+`watch-source-import` that calls the protected GET endpoint every 30 minutes
+(`*/30 * * * *`, UTC). Schedules allow a 15-minute minimum on Hobby, where the
+older Cron Jobs were limited to once a day; Hobby adds up to 15 minutes of jitter,
+which still fits a 30-minute cadence. Keep the schedule name stable: renaming it
+resets its history. The endpoint still checks `Authorization: Bearer CRON_SECRET`
+because it is a public path (it also serves manual `POST` seeding). New static
+schedules start active in production and inactive in Preview. Local development
+does not run schedules automatically; with the Vercel CLI, `vercel schedules invoke
+watch-source-import --local` triggers one run.
 
 ## Run and preview
 
@@ -187,7 +191,7 @@ HDHub uses its archive sitemaps and recent releases. 4KHDHub uses its title sear
 
 Scheduled imports reserve up to 75% of each batch for due recent releases and the remainder for older archive work. Recent matched releases refresh hourly; other matched pages use `WATCH_IMPORT_REFRESH_HOURS`. Failed pages keep their last good data and back off. This prevents a large archive from starving new titles.
 
-The existing daily Vercel cron remains compatible with Hobby scheduling. For more frequent discovery, `.github/workflows/watch-sources.yml` provides an opt-in 15-minute schedule and a manual trigger. After deploying, configure:
+The Vercel schedule above now provides frequent discovery on every plan. `.github/workflows/watch-sources.yml` remains as an optional 15-minute alternative (for example on a host without Vercel Schedules); do not enable both, as each run would only find the other's lease held. To use it after deploying, configure:
 
 - Repository variable `WATCH_IMPORT_ORIGIN`: your deployed HTTPS origin, without a trailing slash.
 - Repository secret `WATCH_IMPORT_CRON_SECRET`: the same value as deployment `CRON_SECRET` (minimum 32 characters).
@@ -381,3 +385,15 @@ Weapons releases in all four affected catalogs. Final header checks confirmed We
 was absent from that complete archive and the other inspected catalog results did not
 match it; this fix does not establish availability for that title. Full-film playback
 and a deployed authenticated search were not verified.
+
+
+### Title index: background work and on-demand search
+
+The scheduled importer is what keeps a viewer's search fast. Each run, per catalog:
+
+1. Skips the catalog if its last three runs or searches failed (`watch_catalog_state.openUntil`, 15 minutes), and records this run's outcome.
+2. Fetches through the catalog fetcher, which tries the last working domain first and saves any newly working one, so neither runs nor viewers wait on a dead default domain.
+3. Refreshes the recent-posts pages and stores them as discovery snapshots with `checkedAt`; for HDHub it also keeps the sitemap archive cached (refreshed when older than six hours).
+4. Imports a bounded batch of queued pages and matches them to TMDb, so `lookupContentSources` can answer from Mongo alone.
+
+An on-demand search then reuses this work: a recent-posts snapshot younger than 50 minutes replaces fetching those pages, HDHub's archive is read from its cached sitemaps, and a title searched within the last six hours is served from the saved result. What remains on the request path is each catalog's own title search and fetching the few post pages that match.

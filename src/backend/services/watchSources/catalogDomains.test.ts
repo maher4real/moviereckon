@@ -60,7 +60,19 @@ describe("catalog domain rotation", () => {
     const fetchDocument = vi.fn<typeof fetchSourceDocument>().mockRejectedValueOnce(new TypeError("DNS failure"))
       .mockResolvedValueOnce(response("<h1>Movie</h1>", moved + "/movie/"));
     expect((await createCatalogFetcher(fetchDocument)(config)(config.baseUrl + "/movie/", config.baseUrl)).html).toContain("Movie");
-    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual([config.baseUrl + "/movie/", moved + "/movie/"]);
+    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual([config.baseUrl + "/movie/", "https://new17.hdhub4u.cl/movie/"]);
+  });
+  it("tries the domain another instance last saw working first, and saves a newly working one", async () => {
+    const store = { get: vi.fn().mockResolvedValue("https://new14.hdhub4u.cl"), set: vi.fn().mockResolvedValue(undefined) };
+    const fetchDocument = vi.fn<typeof fetchSourceDocument>().mockResolvedValue(response("<h1>Movie</h1>", "https://new17.hdhub4u.cl/movie/"))
+      .mockRejectedValueOnce(new TypeError("timeout"));
+    const read = createCatalogFetcher(fetchDocument, store)(config);
+    expect((await read(config.baseUrl + "/movie/", config.baseUrl)).html).toContain("Movie");
+    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual(["https://new14.hdhub4u.cl/movie/", config.baseUrl + "/movie/"]);
+    expect(store.set).toHaveBeenCalledWith("hdhub", "https://new17.hdhub4u.cl");
+    await read(config.baseUrl + "/movie/", config.baseUrl);
+    expect(store.get).toHaveBeenCalledOnce();
+    expect(fetchDocument.mock.calls.at(-1)![0]).toBe("https://new17.hdhub4u.cl/movie/");
   });
   it("expires remembered origins and honors explicit operator overrides", async () => {
     vi.useFakeTimers();

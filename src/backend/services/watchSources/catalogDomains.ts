@@ -4,10 +4,20 @@ import type { ImporterConfig } from "./config";
 import { fetchSourceDocument, type SourceResponse } from "./http";
 import { fetchMoviesDriveDocument, moviesDriveDomainPolicy } from "./moviesDriveDomains";
 import { publicLink } from "./parser";
+import { catalogOrigin, rememberCatalogOrigin } from "./cacheStore";
 
-// Observed redirects, kept separate for each catalog. Never trust arbitrary TLDs.
+/** Where a catalog's last working domain is kept between server instances. */
+export interface CatalogOriginStore { get(provider: string): Promise<string | null>; set(provider: string, origin: string): Promise<void> }
+const mongoOrigins: CatalogOriginStore = { get: catalogOrigin, set: rememberCatalogOrigin };
+/** A dead domain usually hangs rather than refusing; give up quickly when another is left to try. */
+const ORIGIN_TIMEOUT_MS = 6_000;
+const LAST_ORIGIN_TIMEOUT_MS = 10_000;
+const MAX_ORIGINS = 4;
+
+// Observed redirects, kept separate for each catalog, most recently working first.
+// Never trust arbitrary TLDs.
 const ORIGINS = {
-  hdhub: ["https://new14.hdhub4u.cl", "https://new10.hdhub4u.cl", "https://new8.hdhub4u.cl"],
+  hdhub: ["https://new17.hdhub4u.cl", "https://new14.hdhub4u.cl", "https://new10.hdhub4u.cl", "https://new8.hdhub4u.cl"],
   moviesmod: ["https://moviesmod.fi", "https://moviesmod.tw", "https://moviesmod.meme", "https://moviesmod.uk.com"],
   bollyflix: ["https://new1.bollyflix.tours", "https://bollyflix.church", "https://bollyflix.co.za"],
   rogmovies: ["https://rogmovies.cyou", "https://rogmovies.im"],
@@ -38,8 +48,16 @@ function rebaseDocument(result: SourceResponse, config: ImporterConfig, requeste
   return { ...result, html: format === "xml" ? $.xml() : $.html() };
 }
 
-export function createCatalogFetcher(fetchDocument = fetchSourceDocument) {
+export function createCatalogFetcher(fetchDocument = fetchSourceDocument, store: CatalogOriginStore = mongoOrigins) {
   const activeOrigins = new Map<string, { origin: string; expires: number }>();
+  const persisted = new Map<string, { origin: string | null; expires: number }>();
+  async function remembered(provider: string) {
+    const hit = persisted.get(provider);
+    if (hit && hit.expires > Date.now()) return hit.origin;
+    const origin = await store.get(provider).catch(() => null);
+    persisted.set(provider, { origin, expires: Date.now() + 300_000 });
+    return origin;
+  }
   return (config: ImporterConfig): typeof fetchSourceDocument => {
     if (config.provider === "moviesdrive") return fetchMoviesDriveDocument;
     return async (value, baseUrl, validators = {}, options = {}) => {
@@ -51,17 +69,22 @@ export function createCatalogFetcher(fetchDocument = fetchSourceDocument) {
       const cached = activeOrigins.get(key);
       const active = cached && cached.expires > Date.now() ? cached.origin : null;
       const known = provider in ORIGINS ? ORIGINS[provider as keyof typeof ORIGINS] : [];
-      const fallback = (known as readonly string[]).includes(config.baseUrl) || (provider === "hdhub" && /^https:\/\/new\d+\.hdhub4u\.cl$/.test(config.baseUrl)) ? known[0] : undefined;
-      const origins = [...new Set([active, config.baseUrl, fallback].filter((origin): origin is string => !!origin))];
+      const rotates = (known as readonly string[]).includes(config.baseUrl) || (provider === "hdhub" && /^https:\/\/new\d+\.hdhub4u\.cl$/.test(config.baseUrl));
+      const saved = rotates ? await remembered(provider) : null;
+      // Last working domain first (this instance, then any instance), then the
+      // configured domain, then the known current ones.
+      const origins = [...new Set([active, saved && catalogOriginAllowed(config, saved) ? saved : null, config.baseUrl, ...(rotates ? known : [])]
+        .filter((origin): origin is string => !!origin))].slice(0, MAX_ORIGINS);
       const budget = AbortSignal.timeout(20_000);
       const signal = options.signal ? AbortSignal.any([budget, options.signal]) : budget;
       let failure: unknown = new Error("Catalog unavailable");
-      for (const origin of origins) {
+      for (const [index, origin] of origins.entries()) {
         if (signal.aborted) throw signal.reason;
+        const timeout = index === origins.length - 1 ? LAST_ORIGIN_TIMEOUT_MS : ORIGIN_TIMEOUT_MS;
         try {
           const url = new URL(initial.pathname + initial.search, origin);
           const result = await fetchDocument(url.href, origin, origin === initial.origin ? validators : {}, {
-            ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+            ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
             redirectOriginAllowed: (target) => catalogOriginAllowed(config, target),
           });
           const final = publicLink(result.finalUrl || url.href, url.href);
@@ -71,6 +94,10 @@ export function createCatalogFetcher(fetchDocument = fetchSourceDocument) {
             activeOrigins.delete(key);
             activeOrigins.set(key, { origin: final.origin, expires: Date.now() + 300_000 });
             while (activeOrigins.size > 32) activeOrigins.delete(activeOrigins.keys().next().value!);
+            if (rotates && persisted.get(provider)?.origin !== final.origin) {
+              persisted.set(provider, { origin: final.origin, expires: Date.now() + 300_000 });
+              void store.set(provider, final.origin).catch(() => {});
+            }
           }
           const rebased = rebaseDocument(result, config, url, options.format);
           return final.origin === initial.origin ? rebased : { ...rebased, etag: null, lastModified: null };

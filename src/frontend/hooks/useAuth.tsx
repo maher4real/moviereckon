@@ -32,6 +32,7 @@ interface AuthContextType {
   ) => Promise<{
     error: Error | null;
     requiresEmailVerification: boolean;
+    verification: mongoClient.VerificationStep | null;
   }>;
   signIn: (
     email: string,
@@ -40,8 +41,15 @@ interface AuthContextType {
   ) => Promise<{
     error: Error | null;
     code: mongoClient.AuthErrorCode;
+    verification: mongoClient.VerificationStep | null;
   }>;
-  resendVerificationEmail: (email: string) => Promise<{ error: Error | null }>;
+  resendVerificationCode: (
+    email: string,
+  ) => Promise<{ error: Error | null; retryAfterSeconds: number | null; alreadyVerified: boolean }>;
+  verifyEmailCode: (
+    email: string,
+    code: string,
+  ) => Promise<{ error: Error | null; code: mongoClient.VerifyCodeErrorCode }>;
   signInWithGoogle: () => Promise<{ error: Error | null }>;
   signInWithGoogleOneTap: (
     credential: string,
@@ -173,6 +181,7 @@ export function AuthProvider({
         user: newUser,
         error,
         requiresEmailVerification,
+        verification,
       } = await mongoClient.register(email, password, username, captchaToken);
 
       if (error) {
@@ -184,19 +193,21 @@ export function AuthProvider({
         return {
           error: new Error(error),
           requiresEmailVerification: false,
+          verification: null,
         };
       }
 
-      if (requiresEmailVerification) {
+      if (requiresEmailVerification && verification) {
         setUser(null);
         setProfile(null);
         toast({
-          title: "Verify your email",
-          description: "Account created. Check your inbox before signing in.",
+          title: "Check your email",
+          description: `We sent a ${verification.code_length}-digit code to ${verification.email}.`,
         });
         return {
           error: null,
           requiresEmailVerification: true,
+          verification,
         };
       }
 
@@ -213,6 +224,7 @@ export function AuthProvider({
       return {
         error: null,
         requiresEmailVerification: false,
+        verification: null,
       };
     } finally {
       setIsAuthenticating(false);
@@ -227,7 +239,11 @@ export function AuthProvider({
   ) => {
     setIsAuthenticating(true);
     try {
-      const { user: loggedInUser, error, code } = await mongoClient.login(email, password, captchaToken);
+      const { user: loggedInUser, error, code, verification } = await mongoClient.login(
+        email,
+        password,
+        captchaToken,
+      );
 
       if (error) {
         toast({
@@ -235,7 +251,7 @@ export function AuthProvider({
           title: code === "email_not_verified" ? "Verify your email" : "Sign in failed",
           description: error,
         });
-        return { error: new Error(error), code };
+        return { error: new Error(error), code, verification };
       }
 
       if (loggedInUser) {
@@ -248,33 +264,53 @@ export function AuthProvider({
         description: "You've been signed in successfully.",
       });
 
-      return { error: null, code: null };
+      return { error: null, code: null, verification: null };
     } finally {
       setIsAuthenticating(false);
     }
   };
 
-  const resendVerificationEmail: AuthContextType["resendVerificationEmail"] = async (
+  const resendVerificationCode: AuthContextType["resendVerificationCode"] = async (
     email: string,
+  ) => {
+    const { error, message, retryAfterSeconds, alreadyVerified } =
+      await mongoClient.resendVerificationCode(email);
+    if (error) {
+      toast({
+        variant: "destructive",
+        title: "Couldn't send a new code",
+        description: error,
+      });
+      return { error: new Error(error), retryAfterSeconds, alreadyVerified: false };
+    }
+
+    toast({
+      title: alreadyVerified ? "Already verified" : "New code sent",
+      description: message || "Check your inbox for a new code.",
+    });
+    return { error: null, retryAfterSeconds, alreadyVerified };
+  };
+
+  const verifyEmailCode: AuthContextType["verifyEmailCode"] = async (
+    email: string,
+    code: string,
   ) => {
     setIsAuthenticating(true);
     try {
-      const { error, message } = await mongoClient.resendVerificationEmail(email);
-      if (error) {
-        toast({
-          variant: "destructive",
-          title: "Resend failed",
-          description: error,
-        });
-        return { error: new Error(error) };
+      const result = await mongoClient.verifyEmailCode(email, code);
+      if (result.error) {
+        return { error: new Error(result.error), code: result.code };
       }
 
+      if (result.user) {
+        setUser(result.user);
+        setProfile(mapUserToProfile(result.user));
+      }
       toast({
-        title: "Verification email sent",
-        description: message || "Check your inbox for a fresh verification link.",
+        title: "Email verified",
+        description: "Welcome to MovieReckon!",
       });
-
-      return { error: null };
+      return { error: null, code: null };
     } finally {
       setIsAuthenticating(false);
     }
@@ -391,7 +427,8 @@ export function AuthProvider({
         triggerAuthTransition,
         signUp,
         signIn,
-        resendVerificationEmail,
+        resendVerificationCode,
+        verifyEmailCode,
         signInWithGoogle,
         signInWithGoogleOneTap,
         signOut,

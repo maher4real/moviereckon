@@ -1,6 +1,27 @@
 /** Part of the frontend API client; re-exported from `@/frontend/lib/mongodbClient`. */
 import { MONGODB_API_URL, refreshPromise, fetchWithAuth, clearTokens, setStoredUser } from "./http";
-import type { MongoUser, AuthErrorCode, RegistrationAvailability, GoogleOneTapConfig } from "./models";
+import type {
+  MongoUser,
+  AuthErrorCode,
+  RegistrationAvailability,
+  GoogleOneTapConfig,
+  VerificationStep,
+  VerifyCodeErrorCode,
+} from "./models";
+
+function parseVerificationStep(value: unknown): VerificationStep | null {
+  if (!value || typeof value !== "object") return null;
+  const step = value as Record<string, unknown>;
+  if (typeof step.email !== "string" || step.email.length === 0) return null;
+  const numberOr = (input: unknown, fallback: number) =>
+    typeof input === "number" && Number.isFinite(input) && input >= 0 ? input : fallback;
+  return {
+    email: step.email,
+    code_length: numberOr(step.code_length, 6),
+    expires_in_seconds: numberOr(step.expires_in_seconds, 600),
+    resend_after_seconds: numberOr(step.resend_after_seconds, 60),
+  };
+}
 
 export async function register(
   email: string,
@@ -11,6 +32,7 @@ export async function register(
   user: MongoUser | null;
   error: string | null;
   requiresEmailVerification: boolean;
+  verification: VerificationStep | null;
 }> {
   try {
     const response = await fetch(`${MONGODB_API_URL}/api/auth/register`, {
@@ -40,10 +62,13 @@ export async function register(
               ? "Registration failed. Please try again."
               : "Registration failed",
         requiresEmailVerification: false,
+        verification: null,
       };
     }
 
-    const requiresEmailVerification = data.requires_email_verification === true;
+    const verification = parseVerificationStep(data.verification);
+    const requiresEmailVerification =
+      data.requires_email_verification === true && verification !== null;
     const registeredUser = data.user ?? null;
 
     if (registeredUser && !requiresEmailVerification) {
@@ -56,6 +81,7 @@ export async function register(
       user: registeredUser,
       error: null,
       requiresEmailVerification,
+      verification,
     };
   } catch (error) {
     console.error("Registration error:", error);
@@ -63,6 +89,7 @@ export async function register(
       user: null,
       error: "Network error. Backend may be unavailable.",
       requiresEmailVerification: false,
+      verification: null,
     };
   }
 }
@@ -75,6 +102,7 @@ export async function login(
   user: MongoUser | null;
   error: string | null;
   code: AuthErrorCode;
+  verification: VerificationStep | null;
 }> {
   try {
     const response = await fetch(`${MONGODB_API_URL}/api/auth/login`, {
@@ -99,6 +127,10 @@ export async function login(
         user: null,
         error: data.error || "Login failed",
         code: errorCode,
+        verification:
+          errorCode === "email_not_verified"
+            ? parseVerificationStep(data.verification) ?? parseVerificationStep({ email })
+            : null,
       };
     }
 
@@ -106,20 +138,23 @@ export async function login(
     // setTokens(data.accessToken, data.refreshToken);
     setStoredUser(data.user);
 
-    return { user: data.user, error: null, code: null };
+    return { user: data.user, error: null, code: null, verification: null };
   } catch (error) {
     console.error("Login error:", error);
     return {
       user: null,
       error: "Network error. Backend may be unavailable.",
       code: null,
+      verification: null,
     };
   }
 }
 
-export async function resendVerificationEmail(email: string): Promise<{
+export async function resendVerificationCode(email: string): Promise<{
   error: string | null;
   message: string | null;
+  retryAfterSeconds: number | null;
+  alreadyVerified: boolean;
 }> {
   try {
     const response = await fetch(`${MONGODB_API_URL}/api/auth/resend-verification`, {
@@ -133,30 +168,37 @@ export async function resendVerificationEmail(email: string): Promise<{
     });
 
     const data = await response.json().catch(() => ({}));
+    const retryAfterSeconds =
+      typeof data.retry_after_seconds === "number" ? data.retry_after_seconds : null;
+
     if (!response.ok) {
       return {
         error:
           typeof data.error === "string"
             ? data.error
             : response.status >= 500
-              ? "Unable to resend verification email right now."
-              : "Unable to resend verification email.",
+              ? "Unable to send a new code right now."
+              : "Unable to send a new code.",
         message: null,
+        retryAfterSeconds,
+        alreadyVerified: false,
       };
     }
 
     return {
       error: null,
-      message:
-        typeof data.message === "string"
-          ? data.message
-          : "If the account exists and still needs verification, we sent a fresh verification email.",
+      message: typeof data.message === "string" ? data.message : "We sent a new code.",
+      retryAfterSeconds:
+        parseVerificationStep(data.verification)?.resend_after_seconds ?? retryAfterSeconds,
+      alreadyVerified: data.already_verified === true,
     };
   } catch (error) {
-    console.error("Resend verification error:", error);
+    console.error("Resend verification code error:", error);
     return {
       error: "Network error. Backend may be unavailable.",
       message: null,
+      retryAfterSeconds: null,
+      alreadyVerified: false,
     };
   }
 }
@@ -211,13 +253,13 @@ export async function requestPasswordReset(
   }
 }
 
-export async function verifyEmail(
+export async function verifyEmailCode(
   email: string,
-  token: string,
+  code: string,
 ): Promise<{
+  user: MongoUser | null;
   error: string | null;
-  message: string | null;
-  alreadyVerified: boolean;
+  code: VerifyCodeErrorCode;
 }> {
   try {
     const response = await fetch(`${MONGODB_API_URL}/api/auth/verify-email`, {
@@ -226,34 +268,32 @@ export async function verifyEmail(
         "Content-Type": "application/json",
         "X-Requested-With": "XMLHttpRequest",
       },
-      body: JSON.stringify({ email, token }),
+      body: JSON.stringify({ email, code }),
       credentials: "include",
     });
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      const errorCode: VerifyCodeErrorCode =
+        data.code === "code_expired" || data.code === "too_many_attempts" || data.code === "code_invalid"
+          ? data.code
+          : null;
       return {
-        error:
-          typeof data.error === "string"
-            ? data.error
-            : "Unable to verify this email link.",
-        message: null,
-        alreadyVerified: false,
+        user: null,
+        error: typeof data.error === "string" ? data.error : "Unable to verify this code.",
+        code: errorCode,
       };
     }
 
-    return {
-      error: null,
-      message:
-        typeof data.message === "string" ? data.message : "Email verified successfully.",
-      alreadyVerified: data.alreadyVerified === true,
-    };
+    const verifiedUser = (data.user ?? null) as MongoUser | null;
+    if (verifiedUser) setStoredUser(verifiedUser);
+    return { user: verifiedUser, error: null, code: null };
   } catch (error) {
-    console.error("Verify email error:", error);
+    console.error("Verify email code error:", error);
     return {
+      user: null,
       error: "Network error. Backend may be unavailable.",
-      message: null,
-      alreadyVerified: false,
+      code: null,
     };
   }
 }

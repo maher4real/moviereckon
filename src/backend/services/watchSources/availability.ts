@@ -6,9 +6,21 @@ import { resolveContentDownloads } from "./downloadResolver";
 import { verifyDirectDownload } from "./downloads";
 import { resolveWatchMedia } from "./resolve";
 import { resolveHdStreamMedia } from "./hdStream";
+import { recordHostOutcome, storeCheck, storedCheck, type StoredCheck } from "./cacheStore";
 
-const cache = new Map<string, WatchLinkCheck>();
-const pending = new Map<string, Promise<WatchLinkCheck>>();
+const cache = new Map<string, StoredCheck>();
+const pending = new Map<string, Promise<StoredCheck>>();
+/** A working link stays trusted this long; its expiring file and stream URLs never outlive their own expiry. */
+export const WORKING_CHECK_MS = 45 * 60_000;
+const FAILED_CHECK_MS = 30_000;
+const NO_EXPIRY = Number.MAX_SAFE_INTEGER;
+
+/** Serve a stored verdict without any file or player URL that has since expired. */
+function serve({ result, watchUntil }: StoredCheck, now: number): WatchLinkCheck {
+  const downloads = result.downloads.filter((file) => !file.expiresAt || Date.parse(file.expiresAt) > now + 30_000);
+  const { watchUrl, ...rest } = result;
+  return { ...rest, downloads, ...(watchUrl && watchUntil > now ? { watchUrl } : {}) };
+}
 const defaults = { downloads: resolveContentDownloads, direct: verifyDirectDownload, watch: resolveWatchMedia, hls: resolveHdStreamMedia, now: () => Date.now() };
 
 export async function verifiedPlaybackSources(sources: DirectMediaSource[], now = Date.now(), verifyHls = resolveHdStreamMedia) {
@@ -18,22 +30,27 @@ export async function verifiedPlaybackSources(sources: DirectMediaSource[], now 
   return verified.length || !unverified.length ? verified : verifyHls(unverified);
 }
 
-/** Cache evidence briefly, bound to the saved URL, metadata and exact content identity. */
+/** Cache evidence bound to the saved URL, metadata and exact content identity, in memory and in Mongo. */
 export async function checkWatchLink(link: WatchSourceLink, title: string, identity: WatchSourceIdentity,
   dependencies = defaults, force = false): Promise<WatchLinkCheck> {
   const key = createHash("sha256").update(JSON.stringify([identity, title, link])).digest("hex");
   // Injected checks are deliberately isolated from production caches.
-  if (force && dependencies === defaults) cache.delete(key);
-  const cached = dependencies === defaults ? cache.get(key) : undefined;
-  if (cached && Date.parse(cached.validUntil) > dependencies.now()) return cached;
-  const inflight = dependencies === defaults ? pending.get(key) : undefined;
-  if (inflight) return inflight;
-  const check = async (): Promise<WatchLinkCheck> => {
+  const shared = dependencies === defaults;
+  if (force && shared) cache.delete(key);
+  const cached = shared ? cache.get(key) : undefined;
+  if (cached && Date.parse(cached.result.validUntil) > dependencies.now()) return serve(cached, dependencies.now());
+  const inflight = shared ? pending.get(key) : undefined;
+  if (inflight) return serve(await inflight, dependencies.now());
+  const check = async (): Promise<StoredCheck> => {
+    if (shared && !force) {
+      const stored = await storedCheck(key, dependencies.now());
+      if (stored && Date.parse(stored.result.validUntil) > dependencies.now()) return stored;
+    }
     let downloads: WatchLinkCheck["downloads"] = [];
     let available = false;
     let playable = false;
     let watchUrl: string | undefined;
-    let watchExpiry = Infinity;
+    let watchUntil = NO_EXPIRY;
     try {
       if (canCheckWatchLink(link)) {
         if (isResolvableDownload(link)) downloads = await dependencies.downloads(link, title);
@@ -43,28 +60,37 @@ export async function checkWatchLink(link: WatchSourceLink, title: string, ident
           const validated = await verifiedPlaybackSources(sources, dependencies.now(), dependencies.hls);
           playable = available = validated.length > 0;
           watchUrl = validated.find((source) => source.playerUrl)?.playerUrl;
-          watchExpiry = Math.min(...validated.flatMap((source) => source.expiresAt ? [Date.parse(source.expiresAt) - 30_000] : []));
+          watchUntil = Math.min(NO_EXPIRY, ...validated.flatMap((source) => source.expiresAt ? [Date.parse(source.expiresAt) - 30_000] : []));
         }
       }
     } catch { /* Unreachable, blocked and unconfirmed sources remain hidden. */ }
     const now = dependencies.now();
     downloads = downloads.filter((file) => !file.expiresAt || Date.parse(file.expiresAt) > now + 30_000);
     available ||= downloads.length > 0;
-    const until = Math.min(now + (available ? 120_000 : 30_000), watchExpiry,
-      ...downloads.flatMap((file) => file.expiresAt ? [Date.parse(file.expiresAt) - 30_000] : []));
+    // The verdict ("this link works") outlives the signed URLs it was proven with;
+    // those are dropped as they expire and fetched again on demand.
     const result: WatchLinkCheck = { linkId: link.id, url: link.url, available, downloads,
       ...(playable ? { playable } : {}),
       ...(watchUrl ? { watchUrl } : {}),
-      checkedAt: new Date(now).toISOString(), validUntil: new Date(until).toISOString() };
-    if (dependencies === defaults) {
-      for (const [id, value] of cache) if (Date.parse(value.validUntil) <= now) cache.delete(id);
+      checkedAt: new Date(now).toISOString(), validUntil: new Date(now + (available ? WORKING_CHECK_MS : FAILED_CHECK_MS)).toISOString() };
+    const stored = { result, watchUntil };
+    // Feed host health from real checks only; never let the tally slow a check down.
+    if (shared && canCheckWatchLink(link)) void recordHostOutcome(link.host, available);
+    // Failures stay short-lived and local so a briefly offline host recovers quickly.
+    if (shared && available) await storeCheck(key, stored);
+    return stored;
+  };
+  const run = check();
+  if (shared) pending.set(key, run);
+  try {
+    const stored = await run;
+    if (shared) {
+      const now = dependencies.now();
+      for (const [id, value] of cache) if (Date.parse(value.result.validUntil) <= now) cache.delete(id);
       cache.delete(key);
-      cache.set(key, result);
+      cache.set(key, stored);
       while (cache.size > 500) cache.delete(cache.keys().next().value!);
     }
-    return result;
-  };
-  const result = check();
-  if (dependencies === defaults) pending.set(key, result);
-  try { return await result; } finally { if (dependencies === defaults) pending.delete(key); }
+    return serve(stored, dependencies.now());
+  } finally { if (shared) pending.delete(key); }
 }

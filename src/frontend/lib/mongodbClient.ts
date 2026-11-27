@@ -5,7 +5,7 @@
  * The client is split by area under `./api/*`; this module re-exports all of
  * it so existing imports keep working.
  */
-import type { ContentWatchSources, WatchLinkCheck, DirectMediaSource, FetchContentSourcesResult, ResolvedDownload, SourceMediaType, SourceSearchEvent, WatchSourceIdentity } from "@/shared/types/watchSources";
+import type { ContentWatchSources, WatchLinkCheck, DirectMediaSource, FetchContentSourcesResult, ResolvedDownload, SourceMediaType, SourceSearchEvent, WatchSearchScope, WatchSourceIdentity } from "@/shared/types/watchSources";
 import { fetchWithAuth } from "./api/http";
 
 export * from "./api/http";
@@ -64,11 +64,21 @@ export async function fetchWatchLinks(
 }
 
 /** Newline-delimited results let the popup show saved and newly imported rows immediately. */
+export type HostHealth = Record<string, { ok: number; fail: number }>;
+
+/** Recent link-check success per host; an empty map on any failure. */
+export async function getHostHealth(hosts: string[], signal?: AbortSignal): Promise<HostHealth> {
+  if (!hosts.length) return {};
+  const response = await fetchWithAuth(`/api/watch-sources/health?${new URLSearchParams({ hosts: hosts.slice(0, 40).join(",") })}`, { signal }).catch(() => null);
+  const data = response?.ok ? await response.json().catch(() => null) : null;
+  return data && typeof data.hosts === "object" && data.hosts ? data.hosts as HostHealth : {};
+}
+
 export async function searchWatchLinks(
-  identity: WatchSourceIdentity, onEvent: (event: SourceSearchEvent) => void, signal?: AbortSignal,
+  identity: WatchSourceIdentity & Partial<WatchSearchScope>, onEvent: (event: SourceSearchEvent) => void, signal?: AbortSignal, force = false,
 ): Promise<FetchContentSourcesResult> {
   const response = await fetchWithAuth("/api/watch-sources/fetch", {
-    method: "POST", headers: { Accept: "application/x-ndjson" }, signal, body: JSON.stringify(identity),
+    method: "POST", headers: { Accept: "application/x-ndjson" }, signal, body: JSON.stringify(force ? { ...identity, force: true } : identity),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => null);

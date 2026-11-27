@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   legacyLogin: vi.fn(),
-  legacyRegister: vi.fn(),
+  findEmailAccount: vi.fn(),
+  sendEmailVerificationCode: vi.fn(),
+  deleteUnverifiedAccount: vi.fn(),
+  verifyEmailCode: vi.fn(),
+  resendVerification: vi.fn(),
   legacyRefresh: vi.fn(),
   legacyMe: vi.fn(),
   legacyLogout: vi.fn(),
@@ -12,7 +16,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./_handlers/auth/login.js", () => ({ default: mocks.legacyLogin }));
-vi.mock("./_handlers/auth/register.js", () => ({ default: mocks.legacyRegister }));
 vi.mock("./_handlers/auth/refresh.js", () => ({ default: mocks.legacyRefresh }));
 vi.mock("./_handlers/auth/me.js", () => ({ default: mocks.legacyMe }));
 vi.mock("./_handlers/auth/logout.js", () => ({ default: mocks.legacyLogout }));
@@ -21,8 +24,22 @@ vi.mock("./_handlers/auth/google-callback.js", () => ({ default: mocks.googleCal
 vi.mock("./_handlers/auth/google-one-tap.js", () => ({ default: mocks.googleOneTap }));
 
 vi.mock("./_handlers/auth/availability.js", () => ({ default: vi.fn() }));
-vi.mock("./_handlers/auth/verify-email.js", () => ({ default: vi.fn() }));
-vi.mock("./_handlers/auth/resend-verification.js", () => ({ default: vi.fn() }));
+vi.mock("./_handlers/auth/resend-verification.js", () => ({ default: mocks.resendVerification }));
+vi.mock("./lib/email-verification-service.js", () => ({
+  findEmailAccount: mocks.findEmailAccount,
+  sendEmailVerificationCode: mocks.sendEmailVerificationCode,
+  deleteUnverifiedAccount: mocks.deleteUnverifiedAccount,
+  verifyEmailCode: mocks.verifyEmailCode,
+  describeEmailSendFailure: vi.fn((error: Error) => ({
+    status: 503,
+    code: "email_not_configured",
+    message: `Real send failure: ${error.message}`,
+  })),
+}));
+vi.mock("./lib/request-rate-limit.js", () => ({
+  enforceRequestRateLimit: vi.fn(async () => false),
+  hashRateLimitValue: vi.fn((value: string) => value),
+}));
 vi.mock("./_handlers/auth/forgot-password.js", () => ({ default: vi.fn() }));
 vi.mock("./_handlers/auth/reset-password.js", () => ({ default: vi.fn() }));
 vi.mock("./lib/cors.js", () => ({
@@ -73,6 +90,9 @@ describe("legacy to Better Auth compatibility router", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", vi.fn());
+    mocks.findEmailAccount.mockResolvedValue({ state: "missing" });
+    mocks.sendEmailVerificationCode.mockResolvedValue(undefined);
+    mocks.deleteUnverifiedAccount.mockResolvedValue(undefined);
   });
 
   it("maps login response and forwards session cookie", async () => {
@@ -91,7 +111,7 @@ describe("legacy to Better Auth compatibility router", () => {
     ["forgot-password", "/request-password-reset", 200, { email: "a@example.test" }],
     ["reset-password", "/reset-password", 200, { email: "a@example.test", token: "token", password: "Password123" }],
   ])("maps %s to Better Auth endpoint", async (route, endpoint, expectedStatus, body) => {
-    const payload = route === "register" ? { user: {
+    const payload = route === "register" ? { token: null, user: {
       id: "507f1f77bcf86cd799439011", email: "a@example.test", name: "alice", role: "user", emailVerified: false,
     } } : { status: true };
     vi.mocked(fetch).mockResolvedValue(fetchResponse(payload));
@@ -149,5 +169,145 @@ describe("legacy to Better Auth compatibility router", () => {
     expect(headers.get("origin")).toBe("https://auth.example.test");
     expect(headers.get("cookie")).toBe("session=secret");
     expect(headers.get("authorization")).toBe("Bearer secret");
+  });
+
+  describe("email verification codes", () => {
+    const createdUser = {
+      id: "507f1f77bcf86cd799439011", email: "a@example.test", name: "alice", role: "user", emailVerified: false,
+    };
+
+    it("signs up without a session and emails a 6-digit code", async () => {
+      vi.mocked(fetch).mockResolvedValue(fetchResponse({ token: null, user: createdUser }));
+      const res = response();
+
+      await handler(request("register", "POST", {}) as never, res as never);
+
+      expect(res.statusCode).toBe(201);
+      expect(mocks.sendEmailVerificationCode).toHaveBeenCalledWith({
+        email: "a@example.test",
+        username: "alice",
+      });
+      expect(res.body).toMatchObject({
+        user: null,
+        requires_email_verification: true,
+        verification: {
+          email: "a@example.test",
+          code_length: 6,
+          expires_in_seconds: 600,
+          resend_after_seconds: 60,
+        },
+      });
+      expect(String(res.body.message)).toContain("6-digit code");
+      expect(String(res.body.message)).not.toMatch(/link/i);
+    });
+
+    it("removes the new account and returns the real error when the code email fails", async () => {
+      vi.mocked(fetch).mockResolvedValue(fetchResponse({ token: null, user: createdUser }));
+      mocks.sendEmailVerificationCode.mockRejectedValue(new Error("No email provider configured"));
+      const res = response();
+
+      await handler(request("register", "POST", {}) as never, res as never);
+
+      expect(res.statusCode).toBe(503);
+      expect(res.body).toMatchObject({
+        code: "email_not_configured",
+        error: "Real send failure: No email provider configured",
+      });
+      expect(mocks.deleteUnverifiedAccount).toHaveBeenCalledWith(createdUser.id);
+    });
+
+    it("refuses sign-up for an address that already has an account", async () => {
+      mocks.findEmailAccount.mockResolvedValue({ state: "verified", userId: "u1", username: "alice" });
+      const res = response();
+
+      await handler(request("register", "POST", {}) as never, res as never);
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toEqual({ error: "Email already registered" });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(mocks.sendEmailVerificationCode).not.toHaveBeenCalled();
+    });
+
+    it("blocks sign-in for an unverified account and sends a code", async () => {
+      vi.mocked(fetch).mockResolvedValue(
+        fetchResponse({ code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }, 403),
+      );
+      mocks.findEmailAccount.mockResolvedValue({ state: "unverified", userId: "u1", username: "alice" });
+      const res = response();
+
+      await handler(request("login", "POST", {}) as never, res as never);
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body).toMatchObject({
+        code: "email_not_verified",
+        verification_sent: true,
+        verification: { email: "a@example.test", code_length: 6 },
+      });
+      expect(mocks.sendEmailVerificationCode).toHaveBeenCalledWith({
+        email: "a@example.test",
+        username: "alice",
+      });
+      expect(res.headers.get("Set-Cookie")).toBeFalsy();
+    });
+
+    it("rejects malformed codes before asking Better Auth", async () => {
+      const res = response();
+      await handler(
+        request("verify-email", "POST", { email: "a@example.test", code: "12ab" }) as never,
+        res as never,
+      );
+      expect(res.statusCode).toBe(400);
+      expect(res.body.code).toBe("code_invalid");
+      expect(mocks.verifyEmailCode).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["invalid", 400, "code_invalid"],
+      ["expired", 400, "code_expired"],
+      ["too_many_attempts", 429, "too_many_attempts"],
+    ] as const)("maps a %s code to %i %s", async (reason, status, code) => {
+      mocks.verifyEmailCode.mockResolvedValue({ ok: false, reason });
+      const res = response();
+
+      await handler(
+        request("verify-email", "POST", { email: "a@example.test", code: "123456" }) as never,
+        res as never,
+      );
+
+      expect(res.statusCode).toBe(status);
+      expect(res.body.code).toBe(code);
+      expect(res.headers.get("Set-Cookie")).toBeFalsy();
+    });
+
+    it("verifies a correct code, signs the user in and accepts pasted spacing", async () => {
+      mocks.verifyEmailCode.mockResolvedValue({
+        ok: true,
+        setCookies: ["better-auth.session_token=abc; HttpOnly; Path=/"],
+        user: { ...createdUser, emailVerified: true },
+      });
+      const res = response();
+
+      await handler(
+        request("verify-email", "POST", { email: "A@Example.test", code: "123 456" }) as never,
+        res as never,
+      );
+
+      expect(mocks.verifyEmailCode).toHaveBeenCalledWith(
+        expect.objectContaining({ email: "a@example.test", code: "123456" }),
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toMatchObject({
+        user: { email: "a@example.test", emailVerified: true },
+        session: "cookie",
+      });
+      expect(res.headers.get("Set-Cookie")).toBeTruthy();
+    });
+
+    it("routes resend requests to the code resend handler", async () => {
+      const res = response();
+      await handler(request("resend-verification", "POST", { email: "a@example.test" }) as never, res as never);
+      expect(mocks.resendVerification).toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
   });
 });

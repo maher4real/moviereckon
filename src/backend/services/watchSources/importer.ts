@@ -91,7 +91,8 @@ export async function runSourceImport(
           if (!found.length) throw new Error("No content pages discovered");
           const validated = found.map((value) => sourcePageUrl(value, config));
           validated.forEach((value) => { discovered.add(value); recent.add(value); });
-          await repo.saveDiscovery({ _id: url, urls: validated, etag: result.etag, lastModified: result.lastModified });
+          // checkedAt lets on-demand searches reuse this snapshot instead of refetching.
+          await repo.saveDiscovery({ _id: url, urls: validated, etag: result.etag, lastModified: result.lastModified, checkedAt: deps.now() });
         } catch {
           summary.errors++;
           // Existing queue jobs can still progress while discovery is unavailable.

@@ -3,20 +3,10 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/frontend/hooks/useAuth";
 import BrandLogo from "@/frontend/components/BrandLogo";
 import TurnstileCaptcha from "@/frontend/components/TurnstileCaptcha";
-import { Alert, AlertDescription, AlertTitle } from "@/frontend/components/ui/alert";
 import { Button } from "@/frontend/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/frontend/components/ui/tabs";
-import {
-  ArrowRight,
-  CircleCheckBig,
-  Eye,
-  EyeOff,
-  LoaderCircle,
-  Lock,
-  Mail,
-  MailCheck,
-  User,
-} from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import type { VerificationStep } from "@/frontend/lib/mongodbClient";
 import { cn } from "@/shared/lib/utils";
 import {
   primeStartupSoundFromGesture,
@@ -40,11 +30,9 @@ import {
 import { useAuthShowcase } from "./useAuthShowcase";
 import { useGoogleSignIn } from "./useGoogleSignIn";
 import { useSignupAvailability } from "./useSignupAvailability";
+import EmailCodeStep from "./EmailCodeStep";
 
-type VerificationBannerState = {
-  tone: "success" | "error" | "info";
-  message: string;
-};
+type PendingVerification = VerificationStep & { origin: "signup" | "signin" };
 
 const TAB_TRIGGER =
   "rounded-lg text-sm font-semibold tracking-wide transition-all duration-200 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-lg data-[state=active]:shadow-primary/35 data-[state=inactive]:text-muted-foreground";
@@ -85,7 +73,8 @@ export default function Auth() {
     isAuthenticating,
     signUp,
     signIn,
-    resendVerificationEmail,
+    resendVerificationCode,
+    verifyEmailCode,
     signInWithGoogle,
     signInWithGoogleOneTap,
     triggerAuthTransition,
@@ -98,9 +87,7 @@ export default function Auth() {
   const [signinCaptchaResetNonce, setSigninCaptchaResetNonce] = useState(0);
   const [signupCaptchaResetNonce, setSignupCaptchaResetNonce] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [pendingVerificationEmail, setPendingVerificationEmail] = useState("");
-  const [verificationBanner, setVerificationBanner] = useState<VerificationBannerState | null>(null);
-  const [isResendingVerification, setIsResendingVerification] = useState(false);
+  const [pendingVerification, setPendingVerification] = useState<PendingVerification | null>(null);
   const captchaSiteKey = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "").trim();
 
   // Form state
@@ -132,18 +119,6 @@ export default function Auth() {
     return codeToMessage[code] || "Google sign-in failed. Please try again.";
   }, [location.search]);
 
-  const emailVerificationStatus = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get("email_verified") === "1") {
-      return {
-        code: "email_verified",
-        tone: "success" as const,
-        message: "Email verified successfully. You can sign in now.",
-      };
-    }
-    return null;
-  }, [location.search]);
-
   const {
     googleButtonRef,
     isGoogleIdentityReady,
@@ -159,8 +134,7 @@ export default function Auth() {
     signInWithGoogleOneTap,
     triggerAuthTransition,
     onOneTapSignedIn: () => {
-      setPendingVerificationEmail("");
-      setVerificationBanner(null);
+      setPendingVerification(null);
     },
   });
 
@@ -174,16 +148,6 @@ export default function Auth() {
   useEffect(() => {
     warmStartupSound();
   }, []);
-
-  useEffect(() => {
-    if (!emailVerificationStatus) return;
-    setActiveTab("signin");
-
-    if (emailVerificationStatus.tone === "success") {
-      setPendingVerificationEmail("");
-      setVerificationBanner(null);
-    }
-  }, [emailVerificationStatus]);
 
   const {
     signupAvailability,
@@ -250,33 +214,39 @@ export default function Auth() {
     });
   };
 
-  const handleResendVerification = async () => {
-    const targetEmail = pendingVerificationEmail || normalizedEmail;
-    const emailResult = emailSchema.safeParse(targetEmail);
-
-    if (!emailResult.success) {
-      setErrors((current) => ({
-        ...current,
-        email: "Enter the email address for the account you want to verify.",
-      }));
-      return;
+  const handleVerifyCode = async (code: string) => {
+    if (!pendingVerification) return { error: new Error("No verification in progress"), code: null };
+    const result = await verifyEmailCode(pendingVerification.email, code);
+    if (!result.error) {
+      const origin = pendingVerification.origin;
+      setPendingVerification(null);
+      setPassword("");
+      triggerAuthTransition();
+      queueStartupSound();
+      // A brand-new account picks its taste before the first feed loads.
+      navigate(origin === "signup" ? "/welcome" : "/home");
     }
+    return result;
+  };
 
-    setIsResendingVerification(true);
-
-    try {
-      const { error } = await resendVerificationEmail(targetEmail);
-
-      if (!error) {
-        setPendingVerificationEmail(targetEmail);
-        setVerificationBanner({
-          tone: "success",
-          message: `Verification email sent to ${targetEmail}.`,
-        });
-      }
-    } finally {
-      setIsResendingVerification(false);
+  const handleResendCode = async () => {
+    if (!pendingVerification) return { error: new Error("No verification in progress"), retryAfterSeconds: null };
+    const result = await resendVerificationCode(pendingVerification.email);
+    if (!result.error && result.alreadyVerified) {
+      setPendingVerification(null);
+      setActiveTab("signin");
     }
+    return result;
+  };
+
+  const leaveVerification = () => {
+    setPendingVerification(null);
+    setPassword("");
+    setShowPassword(false);
+    setSigninCaptchaToken("");
+    setSignupCaptchaToken("");
+    setSigninCaptchaResetNonce((prev) => prev + 1);
+    setSignupCaptchaResetNonce((prev) => prev + 1);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -294,49 +264,39 @@ export default function Auth() {
         const {
           error,
           requiresEmailVerification,
+          verification,
         } = await signUp(email, password, username, signupCaptchaToken);
         setSignupCaptchaToken("");
         setSignupCaptchaResetNonce((prev) => prev + 1);
 
         if (!error) {
-          if (requiresEmailVerification) {
-            setPendingVerificationEmail(normalizedEmail);
-            setVerificationBanner({
-              tone: "info",
-              message: `Account created. Check ${normalizedEmail} and verify your email before signing in.`,
-            });
+          if (requiresEmailVerification && verification) {
+            setPendingVerification({ ...verification, origin: "signup" });
             setPassword("");
             setShowPassword(false);
-            setActiveTab("signin");
-            setSigninCaptchaToken("");
-            setSigninCaptchaResetNonce((prev) => prev + 1);
             return;
           }
 
-          setPendingVerificationEmail("");
-          setVerificationBanner(null);
+          setPendingVerification(null);
           triggerAuthTransition();
           queueStartupSound();
           // A brand-new account picks its taste before the first feed loads.
           navigate("/welcome");
         }
       } else {
-        const { error, code } = await signIn(email, password, signinCaptchaToken);
+        const { error, code, verification } = await signIn(email, password, signinCaptchaToken);
         setSigninCaptchaToken("");
         setSigninCaptchaResetNonce((prev) => prev + 1);
 
-        if (code === "email_not_verified") {
-          setPendingVerificationEmail(normalizedEmail);
-          setVerificationBanner({
-            tone: "info",
-            message: `Verify ${normalizedEmail} using the email we sent you before signing in.`,
-          });
+        if (code === "email_not_verified" && verification) {
+          setPendingVerification({ ...verification, origin: "signin" });
+          setPassword("");
+          setShowPassword(false);
           return;
         }
 
         if (!error) {
-          setPendingVerificationEmail("");
-          setVerificationBanner(null);
+          setPendingVerification(null);
           triggerAuthTransition();
           queueStartupSound();
           navigate("/home");
@@ -347,13 +307,6 @@ export default function Auth() {
     }
   };
 
-  const canPromptResendVerification =
-    activeTab === "signin" && pendingVerificationEmail.length > 0;
-  const resendVerificationMessage = verificationBanner?.message
-    || (pendingVerificationEmail
-      ? `Check ${pendingVerificationEmail} for the verification link, then come back here to sign in.`
-      : "Enter your email and password to request another verification email.");
-  const resendVerificationHint = "We limit resend requests to one email per minute.";
   const combinedGoogleErrorMessage = googlePromptError || oauthErrorMessage;
 
   const showCard = !isLoading && !user;
@@ -390,14 +343,19 @@ export default function Auth() {
             </div>
 
             <section className="surface-panel px-8 py-9 ring-1 ring-inset ring-white/10">
-              {emailVerificationStatus ? (
-                <Alert className="mb-5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-100 [&>svg]:text-emerald-300">
-                  <CircleCheckBig className="h-4 w-4" />
-                  <AlertTitle>Email verified</AlertTitle>
-                  <AlertDescription>{emailVerificationStatus.message}</AlertDescription>
-                </Alert>
-              ) : null}
-
+              {pendingVerification ? (
+                <EmailCodeStep
+                  key={`${pendingVerification.origin}:${pendingVerification.email}`}
+                  email={pendingVerification.email}
+                  codeLength={pendingVerification.code_length}
+                  expiresInSeconds={pendingVerification.expires_in_seconds}
+                  resendAfterSeconds={pendingVerification.resend_after_seconds}
+                  onVerify={handleVerifyCode}
+                  onResend={handleResendCode}
+                  onBack={leaveVerification}
+                />
+              ) : (
+              <>
               {combinedGoogleErrorMessage ? (
                 <p className="mb-5 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {combinedGoogleErrorMessage}
@@ -430,35 +388,6 @@ export default function Auth() {
                 </TabsList>
 
                 <TabsContent value="signin" className="mt-0">
-                  {canPromptResendVerification ? (
-                    <Alert className="mb-4 rounded-xl border-primary/25 bg-primary/10 text-primary-foreground [&>svg]:text-primary">
-                      <MailCheck className="h-4 w-4" />
-                      <AlertTitle>Verify your email</AlertTitle>
-                      <AlertDescription className="space-y-3">
-                        <p>{resendVerificationMessage}</p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="brand-primary-button rounded-lg font-semibold hover:brightness-110"
-                            onClick={handleResendVerification}
-                            disabled={isSubmitting || isAuthenticating || isResendingVerification}
-                          >
-                            {isResendingVerification ? (
-                              <span className="inline-flex items-center gap-2">
-                                <LoaderCircle className="h-4 w-4 animate-spin" />
-                                Sending...
-                              </span>
-                            ) : (
-                              "Resend verification email"
-                            )}
-                          </Button>
-                          <span className="text-xs text-primary-foreground/80">{resendVerificationHint}</span>
-                        </div>
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-
                   <form onSubmit={handleSubmit} className="space-y-4">
                     <AuthField
                       id="signin-email"
@@ -473,15 +402,6 @@ export default function Auth() {
                         const nextEmail = e.target.value;
                         setEmail(nextEmail);
                         clearError("email");
-                        if (
-                          pendingVerificationEmail &&
-                          nextEmail.trim().toLowerCase() !== pendingVerificationEmail.toLowerCase()
-                        ) {
-                          setPendingVerificationEmail("");
-                        }
-                        if (verificationBanner) {
-                          setVerificationBanner(null);
-                        }
                       }}
                     />
 
@@ -560,7 +480,6 @@ export default function Auth() {
                       onChange={(e) => {
                         setEmail(e.target.value);
                         clearError("email");
-                        setVerificationBanner(null);
                       }}
                     />
 
@@ -605,6 +524,8 @@ export default function Auth() {
                   </form>
                 </TabsContent>
               </Tabs>
+              </>
+              )}
             </section>
 
             <AuthTrendingRail slides={showcaseSlides} />

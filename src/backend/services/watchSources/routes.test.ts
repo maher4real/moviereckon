@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), preview: vi.fn(), lookup: vi.fn() }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), preview: vi.fn(), lookup: vi.fn(), skipped: vi.fn(), outcome: vi.fn() }));
 vi.mock("./importer", () => ({ runSourceImport: mocks.run, previewSourcePages: mocks.preview }));
+vi.mock("./cacheStore", () => ({ skippedCatalogs: mocks.skipped, recordCatalogOutcome: mocks.outcome,
+  catalogOrigin: async () => null, rememberCatalogOrigin: async () => undefined }));
 vi.mock("./store", () => ({ lookupContentSources: mocks.lookup }));
 import { GET as cron, POST as manual } from "@/app/api/import/watch-sources/route";
 import { GET as lookup } from "@/app/api/watch-sources/route";
@@ -19,6 +21,7 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ processed: 1 });
   mocks.preview.mockResolvedValue([{ parsed: { links: [] } }]);
   mocks.lookup.mockResolvedValue({ sources: [] });
+  mocks.skipped.mockResolvedValue(new Set()); mocks.outcome.mockResolvedValue(undefined);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -35,6 +38,17 @@ describe("protected importer endpoints", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.run).toHaveBeenCalledWith({ urls: undefined }, expect.objectContaining({ concurrency: 3 }));
+  });
+
+  it("skips catalogs that keep failing and records each catalog's outcome", async () => {
+    vi.stubEnv("WATCH_4KHDHUB_ENABLED", "true");
+    for (const key of ["MOVIESMOD", "BOLLYFLIX", "UHDMOVIES", "MOVIES4U", "ROGMOVIES", "MOVIESDRIVE"]) vi.stubEnv(`WATCH_${key}_ENABLED`, "false");
+    mocks.skipped.mockResolvedValue(new Set(["4khdhub"]));
+    mocks.run.mockResolvedValue({ discovered: 0, processed: 0, errors: 2 });
+    const response = await cron(new Request("https://app.example/api/import/watch-sources", { headers }));
+    expect(mocks.run).toHaveBeenCalledOnce();
+    expect(mocks.outcome).toHaveBeenCalledWith("hdhub", false);
+    expect((await response.json()).catalogs).toEqual(expect.arrayContaining([{ provider: "4khdhub", skipped: true, reason: "Recent runs failed" }]));
   });
 
   it("previews allowed page URLs without requiring a database", async () => {

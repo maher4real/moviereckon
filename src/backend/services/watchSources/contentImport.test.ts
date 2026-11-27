@@ -56,6 +56,23 @@ describe("fetch links for one title", () => {
     expect(deps.fetchDocument).toHaveBeenCalledTimes(3);
   });
 
+  it("reuses a fresh recent-posts snapshot from the scheduled importer and refreshes a stale one", async () => {
+    const fresh = dependencies();
+    const snapshot = { _id: `${config.baseUrl}/`, urls: [movieUrl], etag: null, lastModified: null, checkedAt: new Date() };
+    const store = { discovery: vi.fn().mockResolvedValue(snapshot), saveDiscovery: vi.fn().mockResolvedValue(undefined) };
+    fresh.repository.mockResolvedValue(store);
+    expect(await fetchContentSources(1078605, "movie", undefined, config, fresh)).toMatchObject({ status: "imported", importedPages: 1 });
+    expect(fresh.fetchDocument.mock.calls.map((call) => call[0])).not.toContain(`${config.baseUrl}/`);
+    expect(store.saveDiscovery).not.toHaveBeenCalled();
+
+    const stale = dependencies();
+    store.discovery.mockResolvedValue({ ...snapshot, checkedAt: new Date(Date.now() - 3 * 3_600_000) });
+    stale.repository.mockResolvedValue(store);
+    expect(await fetchContentSources(1078605, "movie", undefined, config, stale)).toMatchObject({ status: "imported", importedPages: 1 });
+    expect(stale.fetchDocument.mock.calls.map((call) => call[0])).toContain(`${config.baseUrl}/`);
+    expect(store.saveDiscovery).toHaveBeenCalledWith(expect.objectContaining({ _id: `${config.baseUrl}/`, urls: [movieUrl, olderUrl], checkedAt: expect.any(Date) }));
+  });
+
   it("imports archived releases beyond the old twelve-candidate cap and reports incomplete discovery", async () => {
     const deps = dependencies();
     const urls = Array.from({ length: 15 }, (_, i) => `${config.baseUrl}/weapons-2025-release-${i}/`);
@@ -64,6 +81,23 @@ describe("fetch links for one title", () => {
     const result = await fetchContentSources(1078605, "movie", undefined, config, deps);
     expect(result.status).toBe("partial");
     expect(deps.run.mock.calls[0][0].urls).toHaveLength(15);
+  });
+
+  it("searches the selected season and fetches the exact episode ahead of other seasons", async () => {
+    const deps = dependencies();
+    const earlier = `${config.baseUrl}/example-season-1-full-series/`;
+    const season = `${config.baseUrl}/example-season-2-full-series/`;
+    const episode = `${config.baseUrl}/example-s02e03-full-episodes/`;
+    const query = `${config.baseUrl}/?s=Example%20S02E03`;
+    deps.identity.mockResolvedValue({ title: "Example", originalTitle: "Example", imdbId: null });
+    deps.archive.mockResolvedValue({ urls: [earlier, season], errors: 0 });
+    deps.fetchDocument.mockImplementation(async (url) => ({
+      html: url === query ? `<a href="${episode}">Selected episode</a>` : "", etag: null, lastModified: null,
+    }));
+    await fetchContentSources(321, "tv", undefined, { ...config, concurrency: 1 }, deps, undefined, { scope: { season: 2, episode: 3 } });
+    expect(deps.fetchDocument.mock.calls.map(([url]) => url)).toEqual([
+      query, `${config.baseUrl}/?s=Example%20Season%202`, `${config.baseUrl}/`, episode, season, earlier,
+    ]);
   });
 
   it("rejects a supplied page for another title without writing mappings", async () => {

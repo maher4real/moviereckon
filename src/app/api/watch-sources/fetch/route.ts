@@ -15,8 +15,12 @@ export const maxDuration = 300;
 const inputSchema = z.object({
   contentId: z.number().int().positive().max(2_147_483_647),
   contentType: z.enum(["movie", "tv"]),
+  season: z.number().int().min(0).max(999).optional(),
+  episode: z.number().int().min(1).max(9999).optional(),
   sourceUrl: z.string().trim().min(1).max(1_000).optional(),
-}).strict();
+  force: z.boolean().optional(),
+}).strict().refine(({ contentType, sourceUrl, season, episode }) =>
+  season === undefined ? episode === undefined : contentType === "tv" && !sourceUrl);
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers },
@@ -46,6 +50,7 @@ export async function POST(request: Request) {
     try { config = getImporterConfig(); } catch {
       return json({ error: "The link importer configuration is invalid" }, 503);
     }
+    const scope = input.season === undefined ? undefined : { season: input.season, episode: input.episode };
     if (input.sourceUrl) {
       try { input.sourceUrl = sourcePageUrl(input.sourceUrl, config); } catch {
         return json({ error: "Use a source-page URL on the configured HDHub domain" }, 400);
@@ -68,7 +73,7 @@ export async function POST(request: Request) {
           emit({ type: "progress", message: "Gathering your options…" });
           const heartbeat = setInterval(() => { if (!disconnected) { try { controller.enqueue(encoder.encode("\n")); } catch { disconnected = true; } } }, 10_000);
           try {
-            const result = await searchContentSources(input.contentId, input.contentType, config, emit, signal);
+            const result = await searchContentSources(input.contentId, input.contentType, config, emit, signal, scope, input.force);
             emit({ type: "complete", result });
           } catch { emit({ type: "error", message: "Search interrupted. Saved links are still available. Try again." }); }
           finally { clearInterval(heartbeat); if (!disconnected) controller.close(); }
@@ -79,7 +84,8 @@ export async function POST(request: Request) {
       return new Response(stream, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" } });
     }
     return json(input.sourceUrl ? await fetchContentSources(input.contentId, input.contentType, input.sourceUrl, config) :
-      await searchContentSources(input.contentId, input.contentType, config));
+      scope || input.force ? await searchContentSources(input.contentId, input.contentType, config, undefined, request.signal, scope, input.force) :
+        await searchContentSources(input.contentId, input.contentType, config));
   } catch (error) {
     if (error instanceof SourceSelectionError) return json({ error: error.message }, 422);
     return json({ error: "Unable to fetch links right now. Please try again later" }, 503);

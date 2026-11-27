@@ -53,7 +53,6 @@ const routeLoaders = {
   movies: () => import("@/frontend/features/browse/Movies"),
   series: () => import("@/frontend/features/browse/Series"),
   infoPage: () => import("@/frontend/features/info/InfoPage"),
-  verifyEmail: () => import("@/frontend/features/auth/VerifyEmail"),
   forgotPassword: () => import("@/frontend/features/auth/ForgotPassword"),
   resetPassword: () => import("@/frontend/features/auth/ResetPassword"),
   landing: () => import("@/frontend/features/landing/Landing"),
@@ -74,7 +73,6 @@ const NotFound = lazy(routeLoaders.notFound);
 const Movies = lazy(routeLoaders.movies);
 const Series = lazy(routeLoaders.series);
 const InfoPage = lazy(routeLoaders.infoPage);
-const VerifyEmail = lazy(routeLoaders.verifyEmail);
 const ForgotPassword = lazy(routeLoaders.forgotPassword);
 const ResetPassword = lazy(routeLoaders.resetPassword);
 const Landing = lazy(routeLoaders.landing);
@@ -272,7 +270,7 @@ const App = ({
                           {/* Public routes */}
                           <Route path="/" element={<LandingRoute />} />
                           <Route path="/auth" element={<Auth />} />
-                          <Route path="/verify-email" element={<VerifyEmail />} />
+                          <Route path="/verify-email" element={<Navigate to="/auth" replace />} />
                           <Route path="/forgot-password" element={<ForgotPassword />} />
                           <Route path="/reset-password" element={<ResetPassword />} />
 

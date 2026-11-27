@@ -60,7 +60,7 @@ future work, as recorded in the refactor plan.
 
 Existing App Router exports retain 300 seconds for importing and streamed source
 search and 60 seconds for resolution. All configured values fit the current
-Hobby Fluid compute ceiling. The daily Cron schedule remains `0 0 * * *` (UTC).
+Hobby Fluid compute ceiling. The `watch-source-import` Vercel Schedule runs the importer every 30 minutes (`*/30 * * * *`, UTC).
 The importer authenticates with `CRON_SECRET`, limits each catalog's processing
 budget to 210 seconds and persists unfinished jobs for a later invocation.
 

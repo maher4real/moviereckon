@@ -449,3 +449,24 @@
     .skeleton-splash-bar::after { width: 100%; opacity: 0.4; }
   }
 }
+
+/* Watch & download: link search bar */
+@keyframes watch-search-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+.watch-search-sweep {
+  animation: watch-search-sweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.watch-search-glow {
+  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  background-size: 200% 100%;
+  animation: watch-search-shimmer 1.6s linear infinite;
+}
+@keyframes watch-search-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch-search-sweep, .watch-search-glow { animation: none; }
+}

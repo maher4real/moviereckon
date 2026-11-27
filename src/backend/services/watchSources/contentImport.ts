@@ -1,7 +1,7 @@
 import { searchAdditionalCatalog } from "./additionalCatalogs";
 import "server-only";
 import { getServerMovieDetails, getServerTVShowDetails, getServerTVExternalIds } from "@/backend/services/tmdbServer";
-import type { ContentWatchSources, FetchContentSourcesResult, ParsedSourcePage, SourceMediaType, SourceSearchEvent } from "@/shared/types/watchSources";
+import type { ContentWatchSources, FetchContentSourcesResult, ParsedSourcePage, SourceMediaType, SourceSearchEvent, WatchSearchScope } from "@/shared/types/watchSources";
 import { getImporterConfig, sourcePageUrl, type ImporterConfig } from "./config";
 import { fetchSourceDocument, type SourceResponse } from "./http";
 import { createContentMatcher, type MatchResult } from "./matcher";
@@ -12,6 +12,9 @@ import { searchMoviesDrive } from "./moviesDrive";
 import { catalogFetcher } from "./catalogDomains";
 import { runSourceImport } from "./importer";
 import { createSourceRepository, lookupContentSources, type SourceRepository } from "./store";
+
+/** How long a recent-posts snapshot from the scheduled importer stands in for a fetch. */
+const RECENT_SNAPSHOT_MS = 50 * 60_000;
 
 interface ContentIdentity {
   title: string;
@@ -31,9 +34,22 @@ interface ContentImportDependencies {
 
 /** Shared by the catalog workers for one title search. */
 export interface SearchLookups {
+  scope?: WatchSearchScope;
   signal?: AbortSignal;
   saved?: Promise<ContentWatchSources>;
   identity?: Promise<ContentIdentity>;
+}
+
+function pageScopeRank(url: string, scope: WatchSearchScope): number {
+  const slug = normalizeSourceTitle(new URL(url).pathname);
+  const episodeCode = slug.match(/\bs(\d{1,3})e(\d{1,4})\b/i);
+  if (episodeCode) {
+    if (Number(episodeCode[1]) !== scope.season) return 0;
+    return scope.episode === undefined || Number(episodeCode[2]) === scope.episode ? 4 : 1;
+  }
+  const seasonCode = slug.match(/\b(?:season |s)(\d{1,3})(?: |$)/i);
+  if (!seasonCode) return 2;
+  return Number(seasonCode[1]) === scope.season ? 3 : 0;
 }
 
 export class SourceSelectionError extends Error {}
@@ -94,7 +110,28 @@ export async function fetchContentSources(
       } catch { return false; }
     };
     repository = await deps.repository();
-    if (catalogProvider(config) === "hdhub") {
+    const provider = catalogProvider(config);
+    const scope = shared.scope;
+    // Season-specific search supplements the normal catalog discovery.
+    const scopedSearch = async () => {
+      if (!scope || !["hdhub", "4khdhub", "moviesmod", "bollyflix", "uhdmovies"].includes(provider)) return;
+      const seasonLabel = scope.season === 0 ? "Specials" : `Season ${scope.season}`;
+      const queries = [`${identity.title} ${seasonLabel}`];
+      if (scope.episode !== undefined) {
+        const episodeCode = `S${String(scope.season).padStart(2, "0")}E${String(scope.episode).padStart(2, "0")}`;
+        queries.unshift(`${identity.title} ${episodeCode}`);
+      }
+      const results = await Promise.allSettled(queries.map(async (query) =>
+        fetchDocument(`${config.baseUrl}/?s=${encodeURIComponent(query)}`, config.baseUrl,
+          {}, { signal: AbortSignal.timeout(5_000) })));
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          discoverCatalogPages(result.value.html ?? "", config).filter(matchesTitle).forEach((url) => candidates.add(url));
+        }
+      }
+    };
+    const scoped = scopedSearch();
+    if (provider === "hdhub") {
       const archive = await deps.archive(config, repository, fetchDocument, Math.min(started + 90_000, started + config.budgetMs - 60_000));
       errors += archive.errors;
       archive.urls.filter(matchesTitle).forEach((url) => candidates.add(url));
@@ -117,20 +154,44 @@ export async function fetchContentSources(
         } catch { errors++; }
       }
     }
-    // Recent releases supplement the archive until its sitemap catches up.
+    await scoped;
+    // Recent releases supplement the archive until its sitemap catches up. The
+    // scheduled importer snapshots these pages; reuse a fresh snapshot instead of
+    // fetching them again for every viewer.
     for (let page = 1; page <= config.discoveryPages; page++) {
       signal?.throwIfAborted();
       if (Date.now() - started > config.budgetMs - 60_000) { errors++; break; }
+      const indexUrl = catalogIndexUrl(config, page);
       try {
-        const document = await fetchDocument(catalogIndexUrl(config, page), config.baseUrl);
-        for (const url of discoverCatalogPages(document.html || "", config)) {
+        // Snapshots are an optimisation: a store without them (or a failed read) means fetch.
+        const snapshot = await Promise.resolve(repository?.discovery?.(indexUrl)).catch(() => null);
+        let found: string[];
+        if (snapshot?.checkedAt && Date.now() - new Date(snapshot.checkedAt).getTime() < RECENT_SNAPSHOT_MS && snapshot.urls.length) {
+          found = snapshot.urls;
+        } else {
+          const document = await fetchDocument(indexUrl, config.baseUrl);
+          found = discoverCatalogPages(document.html || "", config);
+          // Empty or challenge pages never replace a good snapshot.
+          const valid = found.flatMap((url) => { try { return [sourcePageUrl(url, config)]; } catch { return []; } });
+          if (valid.length) {
+            await Promise.resolve(repository?.saveDiscovery?.({ _id: indexUrl, urls: valid,
+              etag: document.etag, lastModified: document.lastModified, checkedAt: new Date() })).catch(() => {});
+          }
+        }
+        for (const url of found) {
           if (matchesTitle(url)) candidates.add(url);
         }
       } catch { errors++; }
     }
   }
   const snapshots = new Map<string, { response: SourceResponse; parsed: ParsedSourcePage; matching: MatchResult }>();
-  const urls = [...candidates].slice(0, 100);
+  const urls = [...candidates];
+  if (shared.scope) {
+    const scope = shared.scope;
+    const ranks = new Map(urls.map((url) => [url, pageScopeRank(url, scope)]));
+    urls.sort((a, b) => ranks.get(b)! - ranks.get(a)!);
+  }
+  urls.length = Math.min(urls.length, 100);
   if (urls.length < candidates.size) errors++;
   emit({ type: "progress", message: urls.length ? "Taking a closer look…" : "Looking a little further…" });
   let cursor = 0;

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Clock, Download, RefreshCw } from "lucide-react";
 import type { ResolvedDownload, WatchSourceIdentity, WatchSourceLink } from "@/shared/types/watchSources";
 import { resolveDownloadLink } from "@/frontend/lib/mongodbClient";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "./ui/button";
-import LoadingIndicator from "./LoadingIndicator";
-import WatchMetaChips, { watchLinkScope } from "./WatchMetaChips";
+import WatchMetaChips, { QualityHeading, watchLinkScope } from "./WatchMetaChips";
 
 export function fileDetails(file: ResolvedDownload) {
   const name = file.filename.replaceAll("_", ".");
@@ -18,7 +17,8 @@ export function fileDetails(file: ResolvedDownload) {
 
 export default function ResolveDownloadButton({ link, identity, hideScope = false, className, initialFiles = [], onUnavailable }: { link: WatchSourceLink; identity: WatchSourceIdentity; hideScope?: boolean; className?: string; initialFiles?: ResolvedDownload[]; onUnavailable?: () => void }) {
   const [pending, setPending] = useState(false);
-  const [files, setFiles] = useState<ResolvedDownload[]>(initialFiles);
+  // Checked files may be older than their signed URLs; start from "Get link" once they lapse.
+  const [files, setFiles] = useState<ResolvedDownload[]>(() => initialFiles.filter((file) => !file.expiresAt || Date.parse(file.expiresAt) > Date.now() + 5000));
   const [error, setError] = useState<string | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const request = useRef<AbortController | null>(null);
@@ -48,30 +48,45 @@ export default function ResolveDownloadButton({ link, identity, hideScope = fals
   }
   const scope = link.scope === "episode" ? `S${link.season} E${link.episode}` : link.scope === "season" ? `Season ${link.season} pack` : "";
   const label = [scope, link.quality || "Standard", link.codec].filter(Boolean).join(" · ");
-  return <div className={cn("min-w-0 space-y-3 py-4 first:pt-2 last:pb-0", className)}>
-    <div className="flex flex-wrap items-center justify-between gap-3">
+  return <div className={cn("min-w-0 space-y-3", className)}>
+    <div className="flex items-start justify-between gap-3">
       <div className="min-w-0 flex-1 space-y-2">
-        <p className="text-sm font-semibold">{link.quality || "Standard"}</p>
+        <QualityHeading link={link} />
         <WatchMetaChips link={link} skip={[link.quality, available.some((file) => file.sizeBytes) ? link.size : null, hideScope ? watchLinkScope(link) : null]} />
       </div>
-      <Button type="button" variant={files.length ? "outline" : "default"} disabled={pending} onClick={() => void resolve()}
-        className="min-h-11 shrink-0 rounded-lg" aria-label={`Get link: ${label}`}>
-        {files.length ? <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" /> : <Download className="mr-2 h-4 w-4" aria-hidden="true" />}
-        {pending ? "Getting ready…" : files.length ? "Refresh link" : "Get link"}
-      </Button>
+      {files.length ? <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => void resolve()}
+        className="min-h-9 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground" aria-label={`Get link: ${label}`} title="Get a fresh link">
+        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Refresh
+      </Button> : <Button type="button" disabled={pending} onClick={() => void resolve()}
+        className="min-h-11 shrink-0 gap-2 rounded-lg" aria-label={`Get link: ${label}`}>
+        <Download className="h-4 w-4" aria-hidden="true" />{pending ? "Getting ready…" : "Get link"}
+      </Button>}
     </div>
-    {pending && <LoadingIndicator label="Getting your download ready…" className="py-2" />}
+    {pending && <div role="status" aria-label="Getting your download ready" className="relative h-1 w-full overflow-hidden rounded-full bg-foreground/10">
+      <div className="watch-search-sweep absolute inset-y-0 left-0 w-2/5 rounded-full bg-gradient-to-r from-primary/0 via-primary to-primary/0" />
+    </div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {files.length > 0 && available.length === 0 && <p role="status" className="text-sm text-muted-foreground">This link expired. Refresh for a fresh one.</p>}
-    {available.length > 0 && <div className="space-y-3 border-t border-border pt-3">
+    {available.length > 0 && <div className="space-y-2">
       <p role="status" className="sr-only">Ready to download.</p>
-      <div className="flex flex-wrap gap-2">{available.map((file, index) => <a key={file.url} href={file.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+      {available.map((file, index) => <a key={file.url} href={file.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
         aria-label={`Download${available.length > 1 ? ` · Option ${index + 1}` : ""}`}
-        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-        <Download className="h-4 w-4" aria-hidden="true" />Download{available.length > 1 ? ` · Option ${index + 1}` : ""}
-        <span className="text-xs">{fileDetails(file)}</span>
-      </a>)}</div>
-      {available[0].expiresAt && <p className="text-xs text-muted-foreground">Expires {new Date(available[0].expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>}
+        className="group flex min-h-12 w-full items-center gap-3 rounded-lg bg-primary px-4 py-2.5 text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+        <Download className="h-4 w-4 shrink-0 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
+        <span className="text-sm font-semibold">Download{available.length > 1 ? ` · Option ${index + 1}` : ""}</span>
+        <span className="ml-auto min-w-0 truncate text-xs font-medium tabular-nums text-primary-foreground/80">{fileDetails(file)}</span>
+      </a>)}
+      {available[0].expiresAt && <ExpiryNote expiresAt={available[0].expiresAt} now={clock} />}
     </div>}
   </div>;
+}
+
+function ExpiryNote({ expiresAt, now }: { expiresAt: string; now: number }) {
+  const minutes = Math.max(0, Math.round((Date.parse(expiresAt) - now) / 60_000));
+  const soon = minutes < 10;
+  const at = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return <p className={cn("flex items-center gap-1.5 text-xs", soon ? "text-amber-400" : "text-muted-foreground")}>
+    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+    {minutes < 1 ? "Expires in under a minute" : minutes < 60 ? `Expires in ${minutes} min` : `Expires at ${at}`}
+  </p>;
 }

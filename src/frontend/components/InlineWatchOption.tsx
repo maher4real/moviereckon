@@ -1,35 +1,152 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { DirectMediaSource, WatchSourceIdentity } from "@/shared/types/watchSources";
-import { resolveWatchLink } from "@/frontend/lib/mongodbClient";
+import type { DirectMediaSource, ResolvedDownload, WatchSourceIdentity } from "@/shared/types/watchSources";
+import { resolveDownloadLink, resolveWatchLink } from "@/frontend/lib/mongodbClient";
 import { Button } from "./ui/button";
 import LoadingIndicator from "./LoadingIndicator";
+import { fileDetails } from "./ResolveDownloadButton";
+import type { PlaybackPosition } from "./VideoJsWatchPlayer";
+import { clearProgress, formatClock, playerPrefs, resumePoint, saveProgress, savePlayerPrefs } from "@/frontend/lib/watchProgress";
+
+const UP_NEXT_SECONDS = 10;
 
 const VideoJsWatchPlayer = lazy(() => import("./VideoJsWatchPlayer"));
 
 export interface InlinePlayback {
+  key: string;
+  scope: string;
   files?: DirectMediaSource[];
-  saved?: WatchSourceIdentity & { linkId: string };
+  saved?: WatchSourceIdentity & { linkId: string; download?: boolean };
 }
 
-export default function InlineWatchOption({ title, files, saved, onClose }: InlinePlayback & { title: string; onClose: () => void }) {
+export function playableFiles(files: ResolvedDownload[]): DirectMediaSource[] {
+  return files.flatMap((file) => {
+    const format = file.contentType === "video/mp4" ? "mp4" : file.contentType === "video/webm" ? "webm" : null;
+    return format ? [{ url: file.url, label: fileDetails(file), format, expiresAt: file.expiresAt ?? undefined }] : [];
+  });
+}
+
+export default function InlineWatchOption({ title, selected, alternatives, onClose, progressKey, next }: {
+  title: string;
+  selected: InlinePlayback;
+  alternatives: InlinePlayback[];
+  onClose: () => void;
+  /** Identifies this title or episode for resume-where-you-left-off on this device. */
+  progressKey?: string;
+  /** Offered with a countdown when playback reaches the end. */
+  next?: { label: string; start: () => void };
+}) {
+  const [attempt, setAttempt] = useState({ option: selected, run: 0, refreshed: false, version: 0, excluded: [] as string[], retryUrl: undefined as string | undefined });
+  const [exhausted, setExhausted] = useState(false);
+  const attemptedOptions = useRef(new Set<string>([selected.key]));
+  const handled = useRef<typeof attempt | null>(null);
+  // Resume where this device left off, with the viewer's usual volume and speed.
+  // The viewer asked to play, so start as soon as the first source is ready.
+  const [resume, setResume] = useState(() => progressKey ? resumePoint(progressKey) : null);
+  const position = useRef<PlaybackPosition | null>(null);
+  if (position.current === null) position.current = { time: resume?.time ?? 0, paused: false, ...playerPrefs() };
+  const [upNext, setUpNext] = useState<number | null>(null);
+  const [switched, setSwitched] = useState(0);
+  const { option, refreshed, retryUrl, run, version, excluded } = attempt;
+
   const resolved = useQuery({
-    queryKey: ["in-app-playback", saved],
-    queryFn: ({ signal }) => resolveWatchLink({ contentId: saved!.contentId, contentType: saved!.contentType }, saved!.linkId, signal, true),
-    enabled: !!saved,
-    staleTime: 0,
+    queryKey: ["in-app-playback", option.key, option.saved, refreshed, run],
+    queryFn: async ({ signal }) => {
+      const saved = option.saved;
+      let sources = option.files ?? [];
+      if (saved && (refreshed || !option.files)) {
+        const identity = { contentId: saved.contentId, contentType: saved.contentType };
+        sources = saved.download ? playableFiles(await resolveDownloadLink(identity, saved.linkId, signal)) :
+          await resolveWatchLink(identity, saved.linkId, signal, true);
+      }
+      return sources.filter((source) => !source.expiresAt || Date.parse(source.expiresAt) > Date.now() + 5_000);
+    },
+    staleTime: Infinity,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const sources = files ?? resolved.data;
+  const sources = (resolved.data ?? []).filter((source) => source.url === retryUrl || !excluded.includes(source.url));
+
+  function recover(failedUrl?: string) {
+    if (handled.current === attempt) return;
+    handled.current = attempt;
+    const rejected = failedUrl ? [...excluded, failedUrl] : excluded;
+    const expiredFile = !failedUrl && resolved.isSuccess && !resolved.data.length && !!option.files?.length;
+    if (option.saved && !refreshed && (failedUrl || expiredFile)) {
+      setAttempt({ ...attempt, refreshed: true, excluded: rejected, retryUrl: failedUrl, version: version + 1 });
+      return;
+    }
+    if (failedUrl && sources.some((source) => source.url !== failedUrl)) {
+      setAttempt({ ...attempt, excluded: rejected, retryUrl: undefined, version: version + 1 });
+      setSwitched((count) => count + 1);
+      return;
+    }
+    const next = alternatives.find((candidate) =>
+      candidate.scope === selected.scope && !attemptedOptions.current.has(candidate.key),
+    );
+    if (next) {
+      attemptedOptions.current.add(next.key);
+      setAttempt({ option: next, run, refreshed: false, excluded: rejected, retryUrl: undefined, version: version + 1 });
+      setSwitched((count) => count + 1);
+    } else {
+      setExhausted(true);
+    }
+  }
+
+  const playNext = () => { setUpNext(null); next?.start(); };
+  const startNext = useEffectEvent(playNext);
+  const counting = upNext !== null;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(() => setUpNext((left) => left === null ? null : left - 1), 1000);
+    return () => clearInterval(timer);
+  }, [counting]);
+  useEffect(() => { if (upNext !== null && upNext <= 0) startNext(); }, [upNext]);
+
+  const recoverUnavailable = useEffectEvent(() => recover());
+  const unavailable = !exhausted && !resolved.isFetching && (resolved.isError || (resolved.isSuccess && !sources.length));
+  useEffect(() => {
+    if (!unavailable) return;
+    const timer = setTimeout(() => recoverUnavailable(), 0);
+    return () => clearTimeout(timer);
+  }, [unavailable, version]);
+
   return <div className="space-y-2">
-    {resolved.isError ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-      This stream couldn’t be loaded.
-      <Button type="button" variant="outline" onClick={() => void resolved.refetch()}>Retry</Button>
-    </div> : sources?.length ? <Suspense fallback={<LoadingIndicator label="Opening player…" />}>
-      <VideoJsWatchPlayer title={title} sources={sources} />
-    </Suspense> : <LoadingIndicator label="Preparing stream…" />}
+    {exhausted ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+      The available streams couldn’t play.
+      <Button type="button" variant="outline" onClick={() => {
+        attemptedOptions.current = new Set([selected.key]);
+        setAttempt({ option: selected, run: run + 1, refreshed: !!selected.saved?.download, excluded: [], retryUrl: undefined, version: version + 1 });
+        setExhausted(false);
+      }}>Retry playback</Button>
+    </div> : sources.length ? <>
+      {switched > 0 && <p role="status" className="text-xs text-amber-400">That stream stopped working, so playback switched to another verified source.</p>}
+      {resume && <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        Resumed at <span className="font-semibold tabular-nums text-foreground">{formatClock(resume.time)}</span>
+        <button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => {
+          if (position.current) position.current = { ...position.current, time: 0, paused: false };
+          if (progressKey) clearProgress(progressKey);
+          setResume(null);
+          setAttempt((current) => ({ ...current, version: current.version + 1 }));
+        }}>Start over</button>
+      </p>}
+      <Suspense fallback={<LoadingIndicator label="Opening player…" />}>
+      <VideoJsWatchPlayer key={version} title={title} sources={sources} positionRef={position} onFailure={recover}
+        onProgress={progressKey ? (time, duration) => saveProgress(progressKey, time, duration) : undefined}
+        onPrefsChange={savePlayerPrefs}
+        onEnded={() => {
+          if (progressKey) clearProgress(progressKey);
+          if (next) setUpNext(UP_NEXT_SECONDS);
+        }} />
+    </Suspense>
+      {next && upNext !== null && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/[0.07] p-3 text-sm">
+        <span>Up next: <span className="font-semibold">{next.label}</span> in <span className="tabular-nums">{Math.max(0, upNext)}</span>s</span>
+        <span className="ml-auto flex gap-2">
+          <Button type="button" size="sm" onClick={playNext}>Play now</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setUpNext(null)}>Cancel</Button>
+        </span>
+      </div>}</> : <LoadingIndicator label={version ? "Trying another stream…" : "Preparing stream…"} />}
     <Button type="button" variant="ghost" onClick={onClose}>Close player</Button>
   </div>;
 }
