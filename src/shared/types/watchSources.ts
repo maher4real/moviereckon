@@ -13,6 +13,7 @@ export interface DirectMediaSource {
   referrerPolicy?: "no-referrer";
   // Validated provider playlist metadata; media still loads from its public CDN.
   hlsPlaylist?: string;
+  captions?: { url: string; language: string; label: string }[];
   // Set only after a provider adapter checks the file identity and media bytes.
   mediaVerified?: true;
   playerUrl?: string;
@@ -87,7 +88,7 @@ export interface FetchContentSourcesResult {
 
 export type SourceSearchEvent =
   | { type: "content"; content: ContentWatchSources }
-  | { type: "progress"; message: string }
+  | { type: "progress"; message: string; completed?: number; total?: number }
   | { type: "complete"; result: FetchContentSourcesResult }
   | { type: "error"; message: string };
 
@@ -97,6 +98,7 @@ export interface WatchLinkCheck {
   url: string;
   available: boolean;
   watchUrl?: string;
+  playable?: boolean;
   checkedAt: string;
   validUntil: string;
   downloads: ResolvedDownload[];

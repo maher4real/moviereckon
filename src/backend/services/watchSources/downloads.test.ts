@@ -22,6 +22,13 @@ const greenHtml = (archive: string) => {
 };
 
 describe("GreenMotors content-scoped mirror resolution", () => {
+  it("recognizes alternate exact episode filenames and rejects adjacent episodes and ranges", () => {
+    const episode = { ...link, scope: "episode" as const, season: 1, episode: 2, codec: null, resolution: null };
+    expect(filenameMatchesSource("Example.1x02.mkv", episode, "Example")).toBe(true);
+    expect(filenameMatchesSource("Example.Season.1.Episode.2.mp4", episode, "Example")).toBe(true);
+    expect(filenameMatchesSource("Example.1x03.mkv", episode, "Example")).toBe(false);
+    expect(filenameMatchesSource("Example.1x02-03.mkv", episode, "Example")).toBe(false);
+  });
   it("tries every published trusted mirror, keeps original episode metadata and tolerates failed mirrors", async () => {
     const archive = "https://hblinks.lol/archives/123";
     const pages = new Map([

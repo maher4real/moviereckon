@@ -53,6 +53,8 @@ export async function POST(request: Request) {
     }
     if (!input.sourceUrl && request.headers.get("accept")?.includes("application/x-ndjson")) {
       let disconnected = false;
+      const stop = new AbortController();
+      const signal = AbortSignal.any([stop.signal, request.signal]);
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -66,13 +68,13 @@ export async function POST(request: Request) {
           emit({ type: "progress", message: "Gathering your options…" });
           const heartbeat = setInterval(() => { if (!disconnected) { try { controller.enqueue(encoder.encode("\n")); } catch { disconnected = true; } } }, 10_000);
           try {
-            const result = await searchContentSources(input.contentId, input.contentType, config, emit);
+            const result = await searchContentSources(input.contentId, input.contentType, config, emit, signal);
             emit({ type: "complete", result });
           } catch { emit({ type: "error", message: "Search interrupted. Saved links are still available. Try again." }); }
           finally { clearInterval(heartbeat); if (!disconnected) controller.close(); }
         },
-        // Completed writes remain saved. Work stays bounded if the popup closes.
-        cancel() { disconnected = true; },
+        // Stop discovery while allowing any already-started database writes to settle.
+        cancel() { disconnected = true; stop.abort(); },
       });
       return new Response(stream, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no" } });
     }

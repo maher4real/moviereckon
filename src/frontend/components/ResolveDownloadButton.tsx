@@ -7,6 +7,15 @@ import { Button } from "./ui/button";
 import LoadingIndicator from "./LoadingIndicator";
 import WatchMetaChips, { watchLinkScope } from "./WatchMetaChips";
 
+export function fileDetails(file: ResolvedDownload) {
+  const name = file.filename.replaceAll("_", ".");
+  const extension = name.match(/\.(mp4|webm|mkv|mov|avi|zip|rar|7z)$/i)?.[1].toUpperCase();
+  const features = name.match(/\b(?:2160p|1080p|720p|480p|HDR10|HDR|SDR|Atmos|DDP[257]\.1|AAC|DTS|BluRay|WEB-DL)\b/gi) ?? [];
+  const bytes = file.sizeBytes;
+  const size = bytes ? bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB` : null;
+  return [...new Set([extension, ...features.map((feature) => /^\d+p$/i.test(feature) ? feature.toLowerCase() : feature.toUpperCase()), size].filter(Boolean))].join(" · ");
+}
+
 export default function ResolveDownloadButton({ link, identity, hideScope = false, className, initialFiles = [], onUnavailable }: { link: WatchSourceLink; identity: WatchSourceIdentity; hideScope?: boolean; className?: string; initialFiles?: ResolvedDownload[]; onUnavailable?: () => void }) {
   const [pending, setPending] = useState(false);
   const [files, setFiles] = useState<ResolvedDownload[]>(initialFiles);
@@ -43,7 +52,7 @@ export default function ResolveDownloadButton({ link, identity, hideScope = fals
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-sm font-semibold">{link.quality || "Standard"}</p>
-        <WatchMetaChips link={link} skip={[link.quality, hideScope ? watchLinkScope(link) : null]} />
+        <WatchMetaChips link={link} skip={[link.quality, available.some((file) => file.sizeBytes) ? link.size : null, hideScope ? watchLinkScope(link) : null]} />
       </div>
       <Button type="button" variant={files.length ? "outline" : "default"} disabled={pending} onClick={() => void resolve()}
         className="min-h-11 shrink-0 rounded-lg" aria-label={`Get link: ${label}`}>
@@ -60,7 +69,7 @@ export default function ResolveDownloadButton({ link, identity, hideScope = fals
         aria-label={`Download${available.length > 1 ? ` · Option ${index + 1}` : ""}`}
         className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
         <Download className="h-4 w-4" aria-hidden="true" />Download{available.length > 1 ? ` · Option ${index + 1}` : ""}
-        {file.sizeBytes ? <span className="text-xs">({(file.sizeBytes / 1024 ** 2).toFixed(1)} MB)</span> : null}
+        <span className="text-xs">{fileDetails(file)}</span>
       </a>)}</div>
       {available[0].expiresAt && <p className="text-xs text-muted-foreground">Expires {new Date(available[0].expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>}
     </div>}

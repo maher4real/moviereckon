@@ -12,17 +12,23 @@ function remember(key: string, check: WatchLinkCheck) {
 }
 
 /** Resolve only after the containing popup opens; never show candidates while checking. */
-export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchSourceIdentity) {
+export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchSourceIdentity, paused = false) {
   const forceNext = useRef(false);
   const [checks, setChecks] = useState<Record<string, WatchLinkCheck>>({});
   const [error, setError] = useState(false);
+  const [checkedCount, setCheckedCount] = useState(0);
   const [pending, setPending] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [cycle, nextCycle] = useReducer((value: number) => value + 1, 0);
   const inputKey = JSON.stringify({ identity, links: links.filter(canCheckWatchLink) });
   useEffect(() => {
+    if (paused) {
+      setPending(false);
+      const clock = setInterval(() => setNow(Date.now()), 1000);
+      return () => clearInterval(clock);
+    }
     const input = JSON.parse(inputKey) as { identity?: WatchSourceIdentity; links: WatchSourceLink[] };
-    if (!input.identity || !input.links.length) { setChecks({}); setError(false); setPending(false); return; }
+    if (!input.identity || !input.links.length) { setChecks({}); setCheckedCount(0); setError(false); setPending(false); return; }
     const force = forceNext.current;
     const controller = new AbortController();
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -40,7 +46,14 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
       occurrences.set(link.host, index + 1);
       return { link, index };
     }).sort((a, b) => a.index - b.index).map(({ link }) => link);
+    const cachedCount = input.links.length - queue.length;
+    setCheckedCount(cachedCount);
     setChecks(current); setError(false); setPending(queue.length > 0);
+    const wait = (ms: number) => new Promise<void>((resolve) => {
+      const done = () => { controller.signal.removeEventListener("abort", done); resolve(); };
+      controller.signal.addEventListener("abort", done, { once: true });
+      paceTimer = setTimeout(done, ms);
+    });
     const run = async () => {
       try {
         for (let offset = 0; offset < queue.length && !controller.signal.aborted; offset += 4) {
@@ -48,7 +61,13 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
           const batch = queue.slice(offset, offset + 4);
           let cooldown = 3100;
           try {
-            const result = await checkWatchLinks(input.identity!, batch.map((link) => link.id), controller.signal, force);
+            const checkBatch = () => checkWatchLinks(input.identity!, batch.map((link) => link.id), controller.signal, force);
+            const result = await checkBatch().catch(async (failure: unknown) => {
+              if (!(failure instanceof Error && "retryAfterMs" in failure && typeof failure.retryAfterMs === "number" && failure.retryAfterMs > 0)) throw failure;
+              await wait(failure.retryAfterMs);
+              controller.signal.throwIfAborted();
+              return checkBatch();
+            });
             if (controller.signal.aborted) return;
             for (const link of batch) {
               const key = keyFor(input.identity, link);
@@ -65,11 +84,8 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
             // API cooldown while retaining independently confirmed results.
             if (failure instanceof Error && "retryAfterMs" in failure && typeof failure.retryAfterMs === "number") cooldown = Math.max(cooldown, failure.retryAfterMs);
           }
-          if (offset + 4 < queue.length) await new Promise<void>((resolve) => {
-            const done = () => { controller.signal.removeEventListener("abort", done); resolve(); };
-            controller.signal.addEventListener("abort", done, { once: true });
-            paceTimer = setTimeout(done, Math.max(0, cooldown - (Date.now() - started)));
-          });
+          setCheckedCount(cachedCount + offset + batch.length);
+          if (offset + 4 < queue.length) await wait(Math.max(0, cooldown - (Date.now() - started)));
         }
       } catch { if (!controller.signal.aborted) setError(true); }
       finally {
@@ -83,7 +99,7 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
     void run();
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => { controller.abort(); clearTimeout(retryTimer); clearTimeout(paceTimer); clearInterval(clock); };
-  }, [inputKey, cycle]);
+  }, [inputKey, cycle, paused]);
   const confirmed = identity ? links.flatMap((link) => {
     const check = checks[keyFor(identity, link)];
     return check?.available && fresh(check, now) ? [{ link, check }] : [];
@@ -101,6 +117,5 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
     remember(key, check); setChecks((previous) => ({ ...previous, [key]: check }));
   };
   const totalCount = identity ? links.filter(canCheckWatchLink).length : 0;
-  const checkedCount = identity ? links.filter((link) => fresh(checks[keyFor(identity, link)], now)).length : 0;
   return { confirmed, isChecking: pending, isError: error, checkedCount, totalCount, refresh, reject };
 }

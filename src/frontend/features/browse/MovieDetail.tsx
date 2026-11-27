@@ -395,7 +395,7 @@ export default function MovieDetail() {
 
           <div id="watch" className="detail-section grid grid-cols-1 gap-4">
             <WhereToWatch providers={providers} link={watchLink} />
-            <DeferredWatchSources contentId={movie.id} contentType="movie" title={movie.title} />
+            <DeferredWatchSources contentId={movie.id} contentType="movie" title={movie.title} releaseYear={year} />
           </div>
 
           {(cast.length > 0 || crewAsCast.length > 0) && (

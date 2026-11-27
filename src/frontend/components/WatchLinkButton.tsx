@@ -3,7 +3,7 @@ import type { WatchSourceLink } from "@/shared/types/watchSources";
 import { watchLinkScope } from "./WatchMetaChips";
 import { cn } from "@/shared/lib/utils";
 
-/** Watch on the provider's own page in a new tab; MovieReckon never plays the media itself. */
+/** Open an external player in a new tab. */
 export default function WatchLinkButton({ link, context, className, watchUrl }: { link: WatchSourceLink; context: string; className?: string; watchUrl?: string }) {
   const detail = [watchLinkScope(link), link.quality || "Standard", link.codec].filter(Boolean).join(" · ");
   return <a href={watchUrl || link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"

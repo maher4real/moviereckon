@@ -46,6 +46,16 @@ describe("saved source resolution endpoint", () => {
     expect(mocks.lookup).toHaveBeenCalledWith(42, "movie");
     expect(mocks.resolve).toHaveBeenCalledWith(savedLink, { contentId: 42, contentType: "movie" }, undefined, "Example");
   });
+  it("only returns verified, unexpired media for the in-app player", async () => {
+    const verified = { url: "https://media.example/episode.mp4", format: "mp4", label: "720p", mediaVerified: true };
+    mocks.resolve.mockResolvedValueOnce([
+      { ...verified, expiresAt: "2000-01-01T00:00:00Z" },
+      { ...verified, url: "https://media.example/unverified.mp4", mediaVerified: false },
+      verified,
+    ]);
+    const response = await POST(request({ ...input, playback: true }));
+    expect(await response.json()).toEqual({ sources: [verified] });
+  });
   it("routes newly supported providers using the saved content identity", async () => {
     const download = { ...savedLink, url: "https://greenmotors.club/?id=YXJjaGl2ZQ==", kind: "download", scope: "movie" };
     mocks.lookup.mockResolvedValueOnce({ sources: [{ title: "Example", links: [download] }] });

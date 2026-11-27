@@ -408,7 +408,7 @@ export default function TVDetail() {
 
           <div id="watch" className="detail-section grid grid-cols-1 gap-4">
             <WhereToWatch providers={providers} link={watchLink} />
-            <DeferredWatchSources contentId={tvShow.id} contentType="tv" title={tvShow.name} />
+            <DeferredWatchSources releaseYear={tvShow.first_air_date?.slice(0, 4)} seasonGuide={tvShow.seasons} contentId={tvShow.id} contentType="tv" title={tvShow.name} />
           </div>
 
           {seasons.length > 0 && (
@@ -430,7 +430,7 @@ export default function TVDetail() {
 
                   {seasons.map((season) => (
                     <TabsContent key={season.season_number} value={String(season.season_number)}>
-                      <DeferredWatchSources contentId={tvShow.id} contentType="tv" title={tvShow.name}
+                      <DeferredWatchSources releaseYear={tvShow.first_air_date?.slice(0, 4)} seasonGuide={tvShow.seasons} contentId={tvShow.id} contentType="tv" title={tvShow.name}
                         variant="season" season={season.season_number} />
                       {seasonLoading && selectedSeason === season.season_number ? (
                         <div className="space-y-3" role="status" aria-busy="true">
@@ -518,7 +518,7 @@ export default function TVDetail() {
                                 </div>
                               </button>
 
-                              <DeferredWatchSources contentId={tvShow.id} contentType="tv" title={tvShow.name}
+                              <DeferredWatchSources releaseYear={tvShow.first_air_date?.slice(0, 4)} seasonGuide={tvShow.seasons} contentId={tvShow.id} contentType="tv" title={tvShow.name}
                                 variant="episode" season={season.season_number} episode={episode.episode_number} />
 
                               {/* Expanded Overview */}

@@ -33,14 +33,16 @@ export function parseCdnFile(html: string): URL | null {
   return files.size === 1 ? [...files.values()][0] : null;
 }
 
-export function filenameMatchesSource(filename: string, link: WatchSourceLink, title: string): boolean {
+export function filenameMatchesSource(filename: string, link: Pick<WatchSourceLink, "scope" | "season" | "episode" | "releaseYear" | "codec" | "resolution">, title: string): boolean {
   if (filename.length > 1000 || /[/\\]/.test(filename) || [...filename].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) ||
       !/\.(?:mp4|webm|mkv|mov|avi|zip|rar|7z)$/i.test(filename)) return false;
   const normalized = normalizeSourceTitle(filename);
   const expected = normalizeSourceTitle(title);
   if (!expected || !normalized.startsWith(`${expected} `)) return false;
   if (link.scope === "movie" && link.releaseYear && !normalized.startsWith(`${expected} ${link.releaseYear} `)) return false;
-  filename = filename.replaceAll("_", ".");
+  filename = filename.replaceAll("_", ".")
+    .replace(/\bSeason[. -]+(\d{1,3})[. -]+Episode[. -]+(\d{1,4})\b/gi, "S$1E$2")
+    .replace(/\b(\d{1,2})x(\d{2,3})\b/gi, "S$1E$2");
   const episodes = [...filename.matchAll(/\bS(\d{1,3})[._ -]?E(\d{1,4})(?:\s*[-–]\s*E?(\d{1,4}))?\b/gi)];
   const se = episodes[0];
   if (link.scope === "episode" && (episodes.length !== 1 || Number(se[1]) !== link.season || Number(se[2]) !== link.episode || se[3])) return false;

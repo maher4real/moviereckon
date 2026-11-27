@@ -27,9 +27,9 @@ export async function resolveDownloadLink(identity: WatchSourceIdentity, linkId:
   return data.downloads;
 }
 
-export async function resolveWatchLink(identity: WatchSourceIdentity, linkId: string, signal?: AbortSignal): Promise<DirectMediaSource[]> {
+export async function resolveWatchLink(identity: WatchSourceIdentity, linkId: string, signal?: AbortSignal, playback = false): Promise<DirectMediaSource[]> {
   const response = await fetchWithAuth("/api/watch-sources/resolve", {
-    method: "POST", signal, body: JSON.stringify({ ...identity, linkId }),
+    method: "POST", signal, body: JSON.stringify({ ...identity, linkId, ...(playback ? { playback: true } : {}) }),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.error || "Unable to load this stream");

@@ -57,6 +57,8 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/blob": "^2.8.2",
     "@vercel/speed-insights": "^2.0.0",
+    "@videojs/hlsjs-video": "^10.7.0",
+    "@videojs/react": "^10.7.0",
     "axios": "^1.20.0",
     "baseline-browser-mapping": "^2.11.28",
     "bcryptjs": "^3.0.3",

@@ -15,6 +15,15 @@ describe("4KHDHub catalog", () => {
     expect(page.links).toHaveLength(1);
     expect(page.links[0]).toMatchObject({ quality: "2160p", codec: "HEVC", size: "73.73GB", scope: "movie" });
   });
+  it("does not relabel a season pack as the preceding episode", () => {
+    const page = parseCatalogPage(`<h1>Example (2025)</h1>
+      <div class="download-item"><div class="file-title">Example.S02E03.1080p.mkv</div><a href="https://hubdrive.pics/file/123">Download</a></div>
+      <div class="download-item"><div class="file-title">Example.720p.zip</div><a href="https://hubdrive.pics/file/456">Download</a></div>`,
+      `${config.baseUrl}/example-series-1/`, config);
+    expect(page.links.map(({ scope, episode }) => ({ scope, episode }))).toEqual([
+      { scope: "episode", episode: 3 }, { scope: "series", episode: null },
+    ]);
+  });
   it("retains exact season and episode identity from file rows", () => {
     const page = parseCatalogPage(`<h1>Example (2025)</h1><div class="download-item"><div class="file-title">Example.S02E03.1080p.x264.mkv</div><a href="https://hubdrive.pics/file/123">Download HubDrive</a></div>`, `${config.baseUrl}/example-series-1/`, config);
     expect(page).toMatchObject({ title: "Example", mediaType: "tv" });

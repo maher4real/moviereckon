@@ -11,9 +11,11 @@ export interface DetailWatchProps {
   contentId: number;
   contentType: SourceMediaType;
   title: string;
+  releaseYear?: string;
   variant?: "content" | "season" | "episode";
   season?: number;
   episode?: number;
+  seasonGuide?: ReadonlyArray<{ season_number: number; episode_count: number }>;
 }
 
 function DeferredContent(props: DetailWatchProps) {

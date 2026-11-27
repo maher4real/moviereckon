@@ -29,6 +29,13 @@ interface ContentImportDependencies {
   archive: typeof discoverArchive;
 }
 
+/** Shared by the catalog workers for one title search. */
+export interface SearchLookups {
+  signal?: AbortSignal;
+  saved?: Promise<ContentWatchSources>;
+  identity?: Promise<ContentIdentity>;
+}
+
 export class SourceSelectionError extends Error {}
 
 async function getContentIdentity(id: number, type: SourceMediaType): Promise<ContentIdentity> {
@@ -36,29 +43,36 @@ async function getContentIdentity(id: number, type: SourceMediaType): Promise<Co
     const movie = await getServerMovieDetails(id, 8_000);
     return { title: movie.title, originalTitle: movie.original_title, imdbId: movie.imdb_id || null };
   }
-  const [show, external] = await Promise.all([getServerTVShowDetails(id, 8_000), getServerTVExternalIds(id, 8_000)]);
-  return { title: show.name, originalTitle: show.original_name, imdbId: external.imdb_id || null };
+  const [show, external] = await Promise.all([getServerTVShowDetails(id, 8_000), getServerTVExternalIds(id, 8_000).catch(() => null)]);
+  return { title: show.name, originalTitle: show.original_name, imdbId: external?.imdb_id || null };
 }
 
 /** Import only verified candidates for the requested TMDB title; never run a global batch. */
 export async function fetchContentSources(
   contentId: number, contentType: SourceMediaType, sourceUrl?: string,
   config: ImporterConfig = getImporterConfig(), dependencies?: ContentImportDependencies,
-  onEvent?: (event: SourceSearchEvent) => void,
+  onEvent?: (event: SourceSearchEvent) => void, shared: SearchLookups = {},
 ): Promise<FetchContentSourcesResult> {
   const deps = dependencies || { identity: getContentIdentity, lookup: lookupContentSources,
     repository: () => createSourceRepository(catalogProvider(config)),
     fetchDocument: catalogFetcher(config),
     match: createContentMatcher(), run: runSourceImport, archive: discoverArchive };
+  const signal = shared.signal;
+  const fetchDocument: typeof fetchSourceDocument = signal ? (url, origin, validators, options) => {
+    signal.throwIfAborted();
+    return deps.fetchDocument(url, origin, validators, { ...options,
+      signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal });
+  } : deps.fetchDocument;
   const started = Date.now();
   const emit = (event: SourceSearchEvent) => { try { onEvent?.(event); } catch { /* disconnected consumer */ } };
   // Saved links are useful even if TMDB or another provider is temporarily down.
-  const savedLookup = deps.lookup(contentId, contentType).then((content) => {
+  const savedLookup = (shared.saved ??= deps.lookup(contentId, contentType)).then((content) => {
     emit({ type: "content", content });
     return content;
   });
-  const identityLookup = deps.identity(contentId, contentType).then((identity) => ({ identity }), (error: unknown) => ({ error }));
+  const identityLookup = (shared.identity ??= deps.identity(contentId, contentType)).then((identity) => ({ identity }), (error: unknown) => ({ error }));
   const [identityResult, saved] = await Promise.all([identityLookup, savedLookup]);
+  signal?.throwIfAborted();
   if ("error" in identityResult) throw identityResult.error;
   const identity = identityResult.identity;
   emit({ type: "progress", message: "Finding your next play…" });
@@ -81,16 +95,16 @@ export async function fetchContentSources(
     };
     repository = await deps.repository();
     if (catalogProvider(config) === "hdhub") {
-      const archive = await deps.archive(config, repository, deps.fetchDocument, Math.min(started + 90_000, started + config.budgetMs - 60_000));
+      const archive = await deps.archive(config, repository, fetchDocument, Math.min(started + 90_000, started + config.budgetMs - 60_000));
       errors += archive.errors;
       archive.urls.filter(matchesTitle).forEach((url) => candidates.add(url));
     } else if (catalogProvider(config) === "moviesdrive") {
-      const search = await searchMoviesDrive([identity.title, identity.originalTitle], config, deps.fetchDocument,
+      const search = await searchMoviesDrive([identity.title, identity.originalTitle], config, fetchDocument,
         Math.min(started + 60_000, started + config.budgetMs - 60_000));
       errors += search.errors;
       search.urls.filter(matchesTitle).forEach((url) => candidates.add(url));
     } else if (["movies4u", "rogmovies"].includes(catalogProvider(config))) {
-      const search = await searchAdditionalCatalog([identity.title, identity.originalTitle], config, deps.fetchDocument,
+      const search = await searchAdditionalCatalog([identity.title, identity.originalTitle], config, fetchDocument,
         Math.min(started + 60_000, started + config.budgetMs - 60_000));
       errors += search.errors;
       search.urls.filter(matchesTitle).forEach((url) => candidates.add(url));
@@ -98,16 +112,17 @@ export async function fetchContentSources(
       // This catalog publishes a bounded title search, independent of its homepage.
       for (const title of [...new Set([identity.title, identity.originalTitle])].filter(Boolean)) {
         try {
-          const document = await deps.fetchDocument(`${config.baseUrl}/?s=${encodeURIComponent(title)}`, config.baseUrl);
+          const document = await fetchDocument(`${config.baseUrl}/?s=${encodeURIComponent(title)}`, config.baseUrl);
           discoverCatalogPages(document.html || "", config).filter(matchesTitle).forEach((url) => candidates.add(url));
         } catch { errors++; }
       }
     }
     // Recent releases supplement the archive until its sitemap catches up.
     for (let page = 1; page <= config.discoveryPages; page++) {
+      signal?.throwIfAborted();
       if (Date.now() - started > config.budgetMs - 60_000) { errors++; break; }
       try {
-        const document = await deps.fetchDocument(catalogIndexUrl(config, page), config.baseUrl);
+        const document = await fetchDocument(catalogIndexUrl(config, page), config.baseUrl);
         for (const url of discoverCatalogPages(document.html || "", config)) {
           if (matchesTitle(url)) candidates.add(url);
         }
@@ -120,10 +135,10 @@ export async function fetchContentSources(
   emit({ type: "progress", message: urls.length ? "Taking a closer look…" : "Looking a little further…" });
   let cursor = 0;
   await Promise.all(Array.from({ length: Math.min(config.concurrency, urls.length) }, async () => {
-    while (cursor < urls.length && Date.now() - started < config.budgetMs - 30_000) {
+    while (!signal?.aborted && cursor < urls.length && Date.now() - started < config.budgetMs - 30_000) {
       const url = urls[cursor++];
       try {
-        const response = await deps.fetchDocument(url, config.baseUrl);
+        const response = await fetchDocument(url, config.baseUrl);
         if (response.html === null) continue;
         const parsed = parseCatalogPage(response.html, url, config);
         if (!parsed.links.length || parsed.mediaType !== contentType) continue;
@@ -136,6 +151,7 @@ export async function fetchContentSources(
       } catch { errors++; }
     }
   }));
+  signal?.throwIfAborted();
   if (cursor < urls.length) errors++;
   if (!snapshots.size) {
     if (sourceUrl && errors === 0) throw new SourceSelectionError("This source page does not match the selected movie or series");

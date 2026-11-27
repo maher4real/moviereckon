@@ -29,7 +29,7 @@ export function parseCatalogPage(html: string, url: string, config: ImporterConf
   if (catalogProvider(config) !== "4khdhub") return parseWordpressPage(html, url);
   const $ = load(html);
   // Adapt only published file rows. Never include related titles or navigation.
-  const page = load("<main><h1></h1><h2>Download Links</h2></main>");
+  const page = load("<main><h1></h1></main>");
   let title = $("h1").first().text();
   // This catalog keeps the release year in Open Graph metadata, outside h1.
   const ogTitle = $("meta[property='og:title']").attr("content") || "";
@@ -39,11 +39,13 @@ export function parseCatalogPage(html: string, url: string, config: ImporterConf
   if (/-series-\d+\/$/.test(new URL(url).pathname)) title += " (Season)";
   page("h1").text(title);
   $(".download-item").each((_, row) => {
-    const metadata = $(row).find(".file-title").first().text() || $(row).find(".download-header").text();
+    const header = $(row).find(".download-header").text();
+    const metadata = $(row).find(".file-title").first().text() || header;
     const heading = page("<h3></h3>").text(metadata);
-    page("main").append(heading);
+    // Each file card establishes its own scope, even when its filename is missing.
+    page("main").append("<h2>Download Links</h2>").append(heading);
     $(row).find("a[href]").each((_, node) => {
-      const block = page("<p></p>").text(`${metadata} ${$(row).find(".download-header").text()} `);
+      const block = page("<p></p>").text(`${metadata} ${header} `);
       block.append(page("<a></a>").attr("href", $(node).attr("href") || "").text($(node).text()));
       page("main").append(block);
     });
