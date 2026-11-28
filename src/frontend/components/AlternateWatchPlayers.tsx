@@ -36,11 +36,11 @@ export default function AlternateWatchPlayers({ id, type, season, episode, actio
     </details>;
   }
   const urls = [
+    `https://vidrock.net/${path}`,
     `https://vidlink.pro/${path}`,
     `https://cinesrc.st/embed/${type}/${id}${type === "tv" ? `?s=${season}&e=${episode}` : ""}`,
     `https://vidsrc.sh/embed/${path}`,
     `https://player.vidzee.wtf/embed/${path}`,
-    `https://vidrock.net/${path}`,
     `https://vaplayer.ru/embed/${path}`,
     `https://vidnest.fun/${path}`,
     `https://vidspark.to/${path}`,
@@ -59,16 +59,16 @@ export default function AlternateWatchPlayers({ id, type, season, episode, actio
     `https://streamos.top/search?q=${query}`,
     ...(releaseYear ? [`/api/watch-sources/catalog?title=${query}&year=${encodeURIComponent(releaseYear)}&type=${type}`] : []),
   ];
-  return <><details className="mt-4 rounded-xl border border-border px-4 text-sm">
-    <summary className="cursor-pointer py-3 font-medium">Try an external player</summary>
+  return <><section aria-label="External playback" className="mt-4 rounded-xl border border-border px-4 py-3 text-sm">
+    <h4 className="font-medium">External player</h4>
     <p className="text-muted-foreground">Playback availability is checked by the player when you open it.</p>
-    <div className="my-3 flex flex-wrap items-center gap-3">
+    <div className="mt-3 flex flex-wrap items-center gap-3">
       <select aria-label="External player" className="min-h-11 rounded-lg border border-border bg-card px-3" value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
-        {urls.map((url, index) => <option key={url} value={index}>Player {index + 1}</option>)}
+        {urls.map((url, index) => <option key={url} value={index}>{new URL(url).hostname.replace(/^www\./, "")}</option>)}
       </select>
       <a className="inline-flex min-h-11 items-center underline" href={urls[choice]} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open player in new tab</a>
     </div>
-  </details>
+  </section>
     <details className="mt-3 rounded-xl border border-border px-4 text-sm">
       <summary className="cursor-pointer py-3 font-medium">Search external catalogs for this title</summary>
       <div className="flex flex-wrap gap-4">{catalogs.map((url, i) => <a key={url} className="inline-flex min-h-11 items-center underline" href={url}

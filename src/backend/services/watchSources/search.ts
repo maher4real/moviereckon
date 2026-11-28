@@ -69,8 +69,8 @@ export async function searchContentSources(
     errors += result.value.errors;
     busy ||= result.value.status === "busy";
   }
-  const status = errors ? "partial" : busy ? "busy" : importedPages ? "imported" : "not_found";
+  const status = errors || (!importedPages && !sources.size && skipped.size > 0) ? "partial" : busy ? "busy" : importedPages ? "imported" : "not_found";
   // Only a search that reached every catalog may stand in for the next one.
-  if (!signal?.aborted && (status === "imported" || status === "not_found")) await rememberSearch(cacheKey, sources.size > 0);
+  if (!signal?.aborted && !skipped.size && (status === "imported" || status === "not_found")) await rememberSearch(cacheKey, sources.size > 0);
   return { content: content(), importedPages, errors, status, ...(skipped.size ? { skipped: [...skipped] } : {}) };
 }

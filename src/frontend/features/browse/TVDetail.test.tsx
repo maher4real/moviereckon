@@ -174,6 +174,8 @@ describe("TVDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
     const popup = await screen.findByRole("dialog");
 
+    fireEvent.change(await within(popup).findByRole("combobox", { name: "Season" }), { target: { value: "all" } });
+    fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Download/ }), { button: 0, ctrlKey: false });
     const packHeadings = (await within(popup).findAllByRole("heading", { level: 4 })).map((heading) => heading.textContent);
     expect(packHeadings).toEqual(["Season 1 pack1", "Season 2 pack1"]);
 

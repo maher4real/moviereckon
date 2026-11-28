@@ -66,15 +66,18 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
   const client = useQueryClient();
   const saved = useWatchSources(contentId, contentType);
   const [activePlayer, setActivePlayer] = useState<InlinePlayback | null>(null);
-  const [tab, setTab] = useState<string>(episode === undefined ? "download" : "watch");
+  const [tab, setTab] = useState<string>("watch");
   const playButton = (selection: InlinePlayback) =>
     <Button type="button" className="min-h-11 gap-2 px-5" onClick={() => setActivePlayer(selection)}
       aria-pressed={activePlayer?.key === selection.key}><Play className="h-4 w-4 fill-current" aria-hidden="true" />Play here</Button>;
   const [progress, setProgress] = useState("Finding your next play…");
   const [stopped, setStopped] = useState(false);
   const [catalogProgress, setCatalogProgress] = useState<{ completed: number; total: number }>();
-  const [selectedSeason, setSeason] = useState(season === undefined ? "all" : String(season));
-  const [selectedEpisode, setEpisode] = useState(episode === undefined ? "all" : String(episode));
+  const regularSeasons = seasonGuide.filter((item) => item.season_number > 0 && item.episode_count > 0);
+  const firstSeason = season ?? (regularSeasons.length ? Math.min(...regularSeasons.map((item) => item.season_number)) : undefined);
+  const firstEpisode = episode ?? (seasonGuide.some((item) => item.season_number === firstSeason && item.episode_count > 0) ? 1 : undefined);
+  const [selectedSeason, setSeason] = useState(firstSeason === undefined ? "all" : String(firstSeason));
+  const [selectedEpisode, setEpisode] = useState(firstEpisode === undefined ? "all" : String(firstEpisode));
   const identity = { contentId, contentType };
   const searchKey = ["watch-source-search", contentType, contentId, selectedSeason, selectedEpisode];
   const selection: Partial<WatchSearchScope> = selectedSeason === "all" ? {} : {
@@ -109,7 +112,7 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
         if (event.total && event.completed !== undefined) setCatalogProgress({ total: event.total, completed: event.completed });
       }
       const content = event.type === "content" ? event.content : event.type === "complete" ? event.result.content : null;
-      if (content) mergeContent(content, selection.season !== undefined);
+      if (content && (content.sources.length || (event.type === "complete" && event.result.status === "not_found"))) mergeContent(content, selection.season !== undefined);
     }, signal, force); },
     enabled: !stopped, staleTime: 120_000, retry: false, refetchOnWindowFocus: false,
   });
@@ -228,8 +231,8 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
     search.data?.status === "partial" && !readyCount ? "Search coverage was limited. You can search again." :
     search.data?.status === "busy" ? "Fresh links are on the way. Check back shortly." : null;
   const tabs = [
-    { value: "download", label: "Download", Icon: Download, rows: downloads },
     { value: "watch", label: "Watch", Icon: Play, rows: watch },
+    { value: "download", label: "Download", Icon: Download, rows: downloads },
   ] as const;
   const groupBy = contentType === "tv" ? (rows: WatchSourceLink[]) => groupByEpisode(rows, selectedSeason !== "all") : null;
   // Inside an episode group the S/E chip only repeats the heading.
@@ -339,10 +342,10 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
             <div className="h-11 w-full animate-pulse rounded-lg bg-foreground/[0.07] motion-reduce:animate-none" />
           </li>)}</ul> : extra.length === 0 && <div className="flex min-h-36 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/70 px-4 text-center">
             <Icon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-            <p className="text-sm text-muted-foreground">{working.isChecking ? "Verified links appear here as they pass." : (search.isFetching || directory.isFetching) ? "Gathering your options…" : tab === "watch" ? "Nothing to watch here just yet. Try again soon." : "No downloads just yet. Try again soon."}</p>
+            <p className="text-sm text-muted-foreground">{working.isChecking ? "Verified links appear here as they pass." : (search.isFetching || directory.isFetching) ? "Gathering your options…" : tab === "watch" ? "No verified in-app streams found." : "No downloads just yet. Try again soon."}</p>
           </div>}
 
-          {(saved.isSuccess || search.isSuccess) && <AlternateWatchPlayers title={title} releaseYear={releaseYear} action={tab} id={contentId} type={contentType} season={selectedSeason} episode={selectedEpisode} />}
+          <AlternateWatchPlayers title={title} releaseYear={releaseYear} action={tab} id={contentId} type={contentType} season={selectedSeason} episode={selectedEpisode} />
         </TabsContent>;
       })}
     </Tabs>

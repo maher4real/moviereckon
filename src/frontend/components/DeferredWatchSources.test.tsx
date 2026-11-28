@@ -65,9 +65,8 @@ describe("watch source popup", () => {
     render(view()); await open();
     await waitFor(() => expect(mocks.search).toHaveBeenCalledOnce());
     act(() => emit({ type: "content", content: populated }));
-    expect(screen.getByRole("tab", { name: /Download/ })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByRole("button", { name: /Get link/ })).toBeInTheDocument();
-    showTab(/Watch/);
+    expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
+
     const watchLink = await screen.findByRole("link", { name: /Watch Example/ });
     expect(watchLink).toHaveAttribute("href", link.url);
     expect(watchLink).toHaveAttribute("target", "_blank");
@@ -123,6 +122,7 @@ describe("watch source popup", () => {
     mocks.resolve.mockResolvedValue([{ url, format: "hls", label: "1080p" }]);
     render(view(430));
     await open();
+    showTab(/Download/);
     expect(screen.getByRole("tab", { name: /Download/ })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(await screen.findByRole("button", { name: /Play best: 1080p/ }));
     expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
@@ -206,6 +206,15 @@ describe("watch source popup", () => {
     localStorage.clear();
   });
 
+  it("offers a player for the first regular episode while catalog requests are pending", async () => {
+    mocks.read.mockReturnValue(new Promise(() => {}));
+    mocks.search.mockReturnValue(new Promise(() => {}));
+    render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
+      seasonGuide={[{ season_number: 0, episode_count: 1 }, { season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
+    expect(await screen.findByRole("link", { name: "Open player in new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/1");
+  });
+
   it("opens Watch on the requested episode and lists episodes before any files are found", async () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
       variant="episode" season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
@@ -215,8 +224,7 @@ describe("watch source popup", () => {
     await waitFor(() => expect(mocks.search).toHaveBeenLastCalledWith(
       { contentId: 42009, contentType: "tv", season: 1, episode: 3 }, expect.any(Function), expect.any(AbortSignal), false,
     ));
-    fireEvent.click(await screen.findByText("Try an external player"));
-    expect(screen.getByRole("link", { name: "Open player in new tab" })).toHaveAttribute("href", "https://vidlink.pro/tv/42009/1/3");
+    expect(screen.getByRole("link", { name: "Open player in new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/3");
     showTab(/Download/);
     expect(screen.queryByRole("link", { name: /Open player/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Check external download options"));

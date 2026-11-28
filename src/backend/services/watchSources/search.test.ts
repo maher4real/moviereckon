@@ -70,6 +70,13 @@ describe("independent catalog searches", () => {
     expect(mocks.fetch).toHaveBeenCalled(); expect(result.status).toBe("partial");
     expect(mocks.remember).not.toHaveBeenCalled();
   });
+  it("retries after every catalog was offline instead of caching an empty result", async () => {
+    vi.stubEnv("WATCH_4KHDHUB_ENABLED", "false");
+    mocks.skipped.mockResolvedValue(new Set(["hdhub"]));
+    expect((await searchContentSources(42, "movie", config)).status).toBe("partial");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.remember).not.toHaveBeenCalled();
+  });
   it("skips catalogs that keep failing, records each outcome, and tries everything when forced", async () => {
     vi.stubEnv("WATCH_4KHDHUB_ENABLED", "true");
     mocks.skipped.mockResolvedValue(new Set(["4khdhub"]));
