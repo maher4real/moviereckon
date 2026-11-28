@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { ExternalLink } from "lucide-react";
 import type { SourceMediaType } from "@/shared/types/watchSources";
 
 interface Props {
@@ -12,7 +12,6 @@ interface Props {
 }
 
 export default function AlternateWatchPlayers({ id, type, season, episode, action, title, releaseYear }: Props) {
-  const [choice, setChoice] = useState(0);
   if (type === "tv" && (season === "all" || episode === "all")) {
     return <p className="mt-4 text-sm text-muted-foreground">Choose a season and episode to see external options.</p>;
   }
@@ -59,19 +58,25 @@ export default function AlternateWatchPlayers({ id, type, season, episode, actio
     `https://streamos.top/search?q=${query}`,
     ...(releaseYear ? [`/api/watch-sources/catalog?title=${query}&year=${encodeURIComponent(releaseYear)}&type=${type}`] : []),
   ];
-  return <><section aria-label="External playback" className="mt-4 rounded-xl border border-border px-4 py-3 text-sm">
-    <h4 className="font-medium">External player</h4>
-    <p className="text-muted-foreground">Playback availability is checked by the player when you open it.</p>
-    <div className="mt-3 flex flex-wrap items-center gap-3">
-      <select aria-label="External player" className="min-h-11 rounded-lg border border-border bg-card px-3" value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
-        {urls.map((url, index) => <option key={url} value={index}>{new URL(url).hostname.replace(/^www\./, "")}</option>)}
-      </select>
-      <a className="inline-flex min-h-11 items-center underline" href={urls[choice]} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open player in new tab</a>
-    </div>
-  </section>
-    <details className="mt-3 rounded-xl border border-border px-4 text-sm">
-      <summary className="cursor-pointer py-3 font-medium">Search external catalogs for this title</summary>
-      <div className="flex flex-wrap gap-4">{catalogs.map((url, i) => <a key={url} className="inline-flex min-h-11 items-center underline" href={url}
-        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Search catalog {i + 1}</a>)}</div>
+  const chip = "inline-flex min-h-11 items-center gap-2 rounded-lg bg-foreground/[0.06] px-3 text-sm font-medium text-foreground/85 ring-1 ring-inset ring-border/60 transition-colors duration-200 hover:bg-primary/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  return <><details className="group mt-4 rounded-xl border border-border/60 bg-card/30 px-4 text-sm">
+    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <span>Other players<span className="ml-2 text-xs font-normal text-muted-foreground">open on the source site</span></span>
+      <span aria-hidden="true" className="text-muted-foreground transition-transform duration-200 group-open:rotate-90">›</span>
+    </summary>
+    <p className="text-muted-foreground">These sites check playback themselves and open in a new tab. They don’t give MovieReckon a direct stream.</p>
+    <ul aria-label="External player" className="flex flex-wrap gap-2 py-3">{urls.map((url) => <li key={url}>
+      <a className={chip} href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+        aria-label={`Open ${new URL(url).hostname.replace(/^www\./, "")} in a new tab`}>
+        {new URL(url).hostname.replace(/^www\./, "")}<ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      </a></li>)}</ul>
+  </details>
+    <details className="group mt-3 rounded-xl border border-border/60 bg-card/30 px-4 text-sm">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        Search external catalogs for this title
+        <span aria-hidden="true" className="text-muted-foreground transition-transform duration-200 group-open:rotate-90">›</span>
+      </summary>
+      <div className="flex flex-wrap gap-2 pb-3">{catalogs.map((url, i) => <a key={url} className={chip} href={url}
+        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Search catalog {i + 1}<ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /></a>)}</div>
     </details></>;
 }

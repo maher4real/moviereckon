@@ -105,6 +105,9 @@ export type SourceSearchEvent =
   | { type: "complete"; result: FetchContentSourcesResult }
   | { type: "error"; message: string };
 
+/** Streamed link-check results: one line per link as it settles, then "done". */
+export type WatchCheckEvent = { type: "check"; check: WatchLinkCheck } | { type: "done" };
+
 /** Evidence from a bounded file or stream check, never from an HTML status alone. */
 export interface WatchLinkCheck {
   linkId: string;

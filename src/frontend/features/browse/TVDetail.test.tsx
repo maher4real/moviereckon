@@ -122,6 +122,8 @@ const tvShow = {
   ],
 };
 
+const chosen = (scope: HTMLElement, group: string) => within(within(scope).getByRole("group", { name: group })).getByRole("button", { pressed: true });
+
 describe("TVDetail", () => {
   it("opens only the matching episode and resets popup scope after changing seasons", async () => {
     const query = mocks.useQuery.getMockImplementation()!;
@@ -144,8 +146,9 @@ describe("TVDetail", () => {
     expect(screen.queryByLabelText("Links for season 1 episode 1")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
     const popup = await screen.findByRole("dialog");
-    expect(await within(popup).findByLabelText("Season")).toHaveValue("1");
-    expect(within(popup).getByLabelText("Episode")).toHaveValue("1");
+    await within(popup).findByRole("group", { name: "Season" });
+    expect(chosen(popup, "Season")).toHaveTextContent("Season 1");
+    expect(chosen(popup, "Episode")).toHaveTextContent("1");
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
     expect(within(popup).getByRole("link", { name: /Watch .*:/ })).toHaveAttribute("href", "https://hdstream4u.com/file/s1e1abcdefgh");
     expect(within(popup).queryByRole("link", { name: /season pack/ })).not.toBeInTheDocument();
@@ -153,7 +156,8 @@ describe("TVDetail", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Season 2" }));
     fireEvent.click(await screen.findByRole("button", { name: "Watch episode 1" }));
     const second = await screen.findByRole("dialog");
-    expect(await within(second).findByLabelText("Season")).toHaveValue("2");
+    await within(second).findByRole("group", { name: "Season" });
+    expect(chosen(second, "Season")).toHaveTextContent("Season 2");
     fireEvent.mouseDown(within(second).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
     expect(within(second).getByRole("link", { name: /Watch .*:/ })).toHaveAttribute("href", "https://hdstream4u.com/file/s2e1abcdefgh");
   });
@@ -174,7 +178,7 @@ describe("TVDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
     const popup = await screen.findByRole("dialog");
 
-    fireEvent.change(await within(popup).findByRole("combobox", { name: "Season" }), { target: { value: "all" } });
+    fireEvent.click(within(await within(popup).findByRole("group", { name: "Season" })).getByRole("button", { name: "All seasons" }));
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Download/ }), { button: 0, ctrlKey: false });
     const packHeadings = (await within(popup).findAllByRole("heading", { level: 4 })).map((heading) => heading.textContent);
     expect(packHeadings).toEqual(["Season 1 pack1", "Season 2 pack1"]);

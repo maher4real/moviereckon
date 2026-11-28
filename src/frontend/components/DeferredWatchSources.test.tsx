@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContentWatchSources, FetchContentSourcesResult, SourceSearchEvent, WatchSourceLink } from "@/shared/types/watchSources";
@@ -70,9 +70,12 @@ describe("watch source popup", () => {
     const watchLink = await screen.findByRole("link", { name: /Watch Example/ });
     expect(watchLink).toHaveAttribute("href", link.url);
     expect(watchLink).toHaveAttribute("target", "_blank");
-    expect(watchLink).not.toHaveTextContent("HDStream");
-    expect(watchLink).not.toHaveTextContent(link.host);
-    expect(watchLink).toHaveTextContent("1080p");
+    // The card leads with quality; provider names and hosts stay out of the copy.
+    const card = watchLink.closest("li")!;
+    expect(card).not.toHaveTextContent("HDStream");
+    expect(card).not.toHaveTextContent(link.host);
+    expect(card).toHaveTextContent("1080p");
+    expect(watchLink).toHaveTextContent("Open player");
     expect(document.querySelector("video")).toBeNull();
     expect(screen.getByRole("button", { name: "Search again" })).toBeDisabled();
     expect((mocks.read.mock.calls[0][2] as AbortSignal).aborted).toBe(true);
@@ -130,6 +133,23 @@ describe("watch source popup", () => {
     expect(screen.queryByRole("button", { name: /Play best/ })).not.toBeInTheDocument();
   });
 
+  it("lays the popup out for a TV remote and puts focus on Play best once it is verified", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 Chrome/94.0 TV Safari/537.36");
+    mocks.read.mockResolvedValue(populated);
+    mocks.check.mockResolvedValue([{ linkId: link.id, url: link.url, available: true, playable: true,
+      checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] }]);
+    render(view(431));
+    await open();
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-tv");
+    expect(await screen.findByRole("button", { name: /Play best: 1080p/ })).toHaveFocus();
+    // Moving across tabs with the remote does not switch them (and close a player) until OK.
+    const download = screen.getByRole("tab", { name: /Download/ });
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Watch/ }), { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
+    expect(download).toHaveAttribute("aria-selected", "false");
+    vi.restoreAllMocks();
+  });
+
   it("refreshes once, then falls back to another verified link for the same episode", async () => {
     const first = { ...link, id: "first", scope: "episode" as const, season: 1, episode: 1 };
     const second = { ...first, id: "second", url: "https://hdstream4u.com/file/abcdefgh2345" };
@@ -178,7 +198,7 @@ describe("watch source popup", () => {
     await waitFor(() => expect(mocks.check.mock.calls.some((call) => call[1].includes("ep2"))).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: /Next episode · S1 E2/ }));
     expect(await screen.findByText("ep2.m3u8", { exact: false })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Episode" })).toHaveValue("2");
+    expect(within(screen.getByRole("group", { name: "Episode" })).getByRole("button", { name: "2" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("resumes where this device left off and counts down to the next episode at the end", async () => {
@@ -212,7 +232,7 @@ describe("watch source popup", () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
       seasonGuide={[{ season_number: 0, episode_count: 1 }, { season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
-    expect(await screen.findByRole("link", { name: "Open player in new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/1");
+    expect(await screen.findByRole("link", { name: "Open vidrock.net in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/1");
   });
 
   it("opens Watch on the requested episode and lists episodes before any files are found", async () => {
@@ -220,13 +240,15 @@ describe("watch source popup", () => {
       variant="episode" season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
     expect(await screen.findByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
-    fireEvent.change(screen.getByRole("combobox", { name: "Episode" }), { target: { value: "3" } });
+    // Visible episode chips, not a native dropdown.
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: "Episode" })).getByRole("button", { name: "3" }));
     await waitFor(() => expect(mocks.search).toHaveBeenLastCalledWith(
       { contentId: 42009, contentType: "tv", season: 1, episode: 3 }, expect.any(Function), expect.any(AbortSignal), false,
     ));
-    expect(screen.getByRole("link", { name: "Open player in new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/3");
+    expect(screen.getByRole("link", { name: "Open vidrock.net in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/3");
     showTab(/Download/);
-    expect(screen.queryByRole("link", { name: /Open player/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /vidrock/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Check external download options"));
     expect(screen.getByRole("link", { name: /Open download page/ })).toHaveAttribute("href", "https://rivestream.pro/download?type=tv&id=42009&season=1&episode=3");
     expect(screen.getByRole("link", { name: /conversion options/ })).toHaveAttribute("href", "https://vidvault.to/tv/42009/1/3");

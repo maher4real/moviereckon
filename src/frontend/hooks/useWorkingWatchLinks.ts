@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { checkWatchLinks, type HostHealth } from "@/frontend/lib/mongodbClient";
-import { canCheckWatchLink } from "@/shared/lib/watchSources";
+import { canCheckWatchLink, directMediaFormat, isDirectFileLink, isResolvableDownload, isResolvablePlayer } from "@/shared/lib/watchSources";
 import type { WatchLinkCheck, WatchSourceIdentity, WatchSourceLink } from "@/shared/types/watchSources";
 
 const cache = new Map<string, WatchLinkCheck>();
@@ -14,7 +14,7 @@ const unavailable = (link: WatchSourceLink): WatchLinkCheck => ({ linkId: link.i
   checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 30_000).toISOString() });
 
 const BATCH_SIZE = 4;
-const CONCURRENCY = 3;
+const CONCURRENCY = 4;
 // The check endpoint allows 20 requests a minute per user; stay just under it
 // across every open panel instead of pacing each batch by a fixed delay.
 const BUDGET = 18, WINDOW_MS = 60_000;
@@ -51,7 +51,11 @@ const retryAfter = (failure: unknown) =>
  * search results re-run the effect often; sharing keeps those runs from
  * aborting and repeating checks that are already on the way.
  */
-interface Flight { promise: Promise<WatchLinkCheck[]>; controller: AbortController; refs: number }
+interface Flight {
+  promise: Promise<WatchLinkCheck[]>; controller: AbortController; refs: number;
+  /** Results that have streamed in so far, and who wants each next one. */
+  arrived: WatchLinkCheck[]; listeners: Set<(check: WatchLinkCheck) => void>;
+}
 const flights = new Map<string, Flight>();
 function release(flight: Flight) {
   flight.refs -= 1;
@@ -61,8 +65,11 @@ function release(flight: Flight) {
 function startFlight(identity: WatchSourceIdentity, batch: WatchSourceLink[], force: boolean): Flight {
   const controller = new AbortController();
   const keys = batch.map((link) => keyFor(identity, link));
-  const request = () => checkWatchLinks(identity, batch.map((link) => link.id), controller.signal, force);
-  const flight: Flight = { controller, refs: 0, promise: (async () => {
+  const arrived: WatchLinkCheck[] = [];
+  const listeners = new Set<(check: WatchLinkCheck) => void>();
+  const onCheck = (check: WatchLinkCheck) => { arrived.push(check); listeners.forEach((listener) => listener(check)); };
+  const request = () => checkWatchLinks(identity, batch.map((link) => link.id), controller.signal, force, onCheck);
+  const flight: Flight = { controller, refs: 0, arrived, listeners, promise: (async () => {
     try {
       return await request().catch(async (failure: unknown) => {
         const delay = retryAfter(failure);
@@ -77,6 +84,20 @@ function startFlight(identity: WatchSourceIdentity, batch: WatchSourceLink[], fo
   })() };
   keys.forEach((key) => flights.set(key, flight));
   return flight;
+}
+
+export type WatchLinkPriority = "watch" | "download";
+
+/**
+ * How directly a link serves a tab: 2 for its own kind (a player or stream for
+ * Watch, a file for Download), 1 for a single-title file that can also play in
+ * the app, 0 otherwise. Higher is checked first.
+ */
+export function linkPriority(link: WatchSourceLink, tab: WatchLinkPriority) {
+  const single = link.scope === "movie" || link.scope === "episode";
+  const file = isResolvableDownload(link) || isDirectFileLink(link.url);
+  if (tab === "download") return file ? 2 : 0;
+  return single && (!!directMediaFormat(link.url) || isResolvablePlayer(link)) ? 2 : single && file ? 1 : 0;
 }
 
 /**
@@ -114,25 +135,31 @@ export function prewarmWatchLinks(links: WatchSourceLink[], identity: WatchSourc
 }
 
 /** Resolve only after the containing popup opens; never show candidates while checking. */
-export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchSourceIdentity, paused = false, health?: HostHealth) {
+export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchSourceIdentity, paused = false, health?: HostHealth,
+  /** Check links for the tab the viewer is on before the others. */
+  priority?: WatchLinkPriority) {
   const forceNext = useRef(false);
   // Health only reorders the queue; it must not restart checks when it arrives.
   const healthRef = useRef(health);
   useEffect(() => { healthRef.current = health; }, [health]);
   const [checks, setChecks] = useState<Record<string, WatchLinkCheck>>({});
+  // The order links were first confirmed in, kept across re-runs so cards
+  // append one by one instead of reshuffling as more results stream in.
+  const arrivalOrder = useRef(new Map<string, number>());
+  const [arrival, setArrival] = useState<Record<string, number>>({});
   const [error, setError] = useState(false);
   const [checkedCount, setCheckedCount] = useState(0);
   const [pending, setPending] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [cycle, nextCycle] = useReducer((value: number) => value + 1, 0);
-  const inputKey = JSON.stringify({ identity, links: links.filter(canCheckWatchLink) });
+  const inputKey = JSON.stringify({ identity, priority, links: links.filter(canCheckWatchLink) });
   useEffect(() => {
     if (paused) {
       setPending(false);
       const clock = setInterval(() => setNow(Date.now()), 1000);
       return () => clearInterval(clock);
     }
-    const input = JSON.parse(inputKey) as { identity?: WatchSourceIdentity; links: WatchSourceLink[] };
+    const input = JSON.parse(inputKey) as { identity?: WatchSourceIdentity; priority?: WatchLinkPriority; links: WatchSourceLink[] };
     if (!input.identity || !input.links.length) { setChecks({}); setCheckedCount(0); setError(false); setPending(false); return; }
     const identity = input.identity;
     const force = forceNext.current;
@@ -164,15 +191,39 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
       const key = `${quality}:${link.host}`;
       const index = occurrences.get(key) || 0;
       occurrences.set(key, index + 1);
-      return { link, quality, index, ...hostScore(healthRef.current, link.host) };
-    }).sort((a, b) => Number(a.failing) - Number(b.failing) || b.quality - a.quality || a.index - b.index || b.rate - a.rate)
+      const wanted = input.priority ? linkPriority(link, input.priority) : 0;
+      return { link, quality, index, wanted, ...hostScore(healthRef.current, link.host) };
+    }).sort((a, b) => b.wanted - a.wanted || Number(a.failing) - Number(b.failing) || b.quality - a.quality || a.index - b.index || b.rate - a.rate)
       .map(({ link }) => link);
+    const arrive = (key: string) => {
+      if (arrivalOrder.current.has(key)) return;
+      arrivalOrder.current.set(key, arrivalOrder.current.size);
+      if (!controller.signal.aborted) setArrival(Object.fromEntries(arrivalOrder.current));
+    };
+    // Already-verified links arrive at once, best quality first.
+    input.links.filter((link) => current[keyFor(identity, link)]?.available)
+      .sort((a, b) => (b.resolution ?? 0) - (a.resolution ?? 0)).forEach((link) => arrive(keyFor(identity, link)));
     const cachedCount = input.links.length - uncached.length;
     let completed = cachedCount;
     setCheckedCount(cachedCount);
     setChecks(current); setError(false); setPending(uncached.length > 0);
 
     const settle = async (flight: Flight, batch: WatchSourceLink[]) => {
+      // Show each working link the moment its own check lands.
+      let counted = 0;
+      const apply = (check: WatchLinkCheck) => {
+        const link = batch.find((item) => item.id === check.linkId && item.url === check.url);
+        if (!link) return;
+        counted += 1;
+        if (!controller.signal.aborted) { completed += 1; setCheckedCount(completed); }
+        if (!fresh(check, Date.now())) return;
+        const key = keyFor(identity, link);
+        remember(key, check);
+        if (check.available) arrive(key);
+        if (!controller.signal.aborted) { current[key] = check; setChecks({ ...current }); setNow(Date.now()); }
+      };
+      flight.arrived.forEach(apply);
+      flight.listeners.add(apply);
       try {
         const result = await flight.promise;
         for (const link of batch) {
@@ -180,6 +231,7 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
           const check = result.find((item) => item.linkId === link.id && item.url === link.url);
           const next = check && fresh(check, Date.now()) ? check : unavailable(link);
           remember(key, next);
+          if (next.available) arrive(key);
           if (!controller.signal.aborted) current[key] = next;
         }
         if (!controller.signal.aborted) { setChecks({ ...current }); setNow(Date.now()); }
@@ -187,7 +239,8 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
         // One failed batch must not stop the remaining sources; confirmed results stay.
         if (!controller.signal.aborted) setError(true);
       } finally {
-        if (!controller.signal.aborted) { completed += batch.length; setCheckedCount(completed); }
+        flight.listeners.delete(apply);
+        if (!controller.signal.aborted) { completed += batch.length - counted; setCheckedCount(completed); }
       }
     };
     const batches: WatchSourceLink[][] = [];
@@ -219,12 +272,13 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
     return () => { controller.abort(); held.forEach(release); clearTimeout(retryTimer); clearInterval(clock); };
   }, [inputKey, cycle, paused]);
   const confirmed = identity ? links.flatMap((link) => {
-    const check = checks[keyFor(identity, link)];
-    return check?.available && fresh(check, now) ? [{ link, check }] : [];
-  }) : [];
+    const key = keyFor(identity, link), check = checks[key];
+    return check?.available && fresh(check, now) ? [{ link, check, order: arrival[key] ?? Number.MAX_SAFE_INTEGER }] : [];
+  }).sort((a, b) => a.order - b.order).map(({ link, check }) => ({ link, check })) : [];
   const refresh = () => {
     forceNext.current = true;
     links.forEach((link) => cache.delete(keyFor(identity, link)));
+    arrivalOrder.current.clear(); setArrival({});
     setChecks({}); setNow(Date.now()); nextCycle();
   };
   const reject = (link: WatchSourceLink) => {

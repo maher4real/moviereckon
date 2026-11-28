@@ -5,7 +5,7 @@
  * The client is split by area under `./api/*`; this module re-exports all of
  * it so existing imports keep working.
  */
-import type { ContentWatchSources, WatchLinkCheck, DirectMediaSource, FetchContentSourcesResult, ResolvedDownload, SourceMediaType, SourceSearchEvent, WatchSearchScope, WatchSourceIdentity } from "@/shared/types/watchSources";
+import type { ContentWatchSources, WatchCheckEvent, WatchLinkCheck, DirectMediaSource, FetchContentSourcesResult, ResolvedDownload, SourceMediaType, SourceSearchEvent, WatchSearchScope, WatchSourceIdentity } from "@/shared/types/watchSources";
 import { fetchWithAuth } from "./api/http";
 
 export * from "./api/http";
@@ -121,18 +121,57 @@ export async function readSourceSearchEvents(
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-export async function checkWatchLinks(identity: WatchSourceIdentity, linkIds: string[], signal?: AbortSignal, force = false): Promise<WatchLinkCheck[]> {
+/**
+ * Check up to four saved links. With `onCheck`, results stream in one per link as
+ * each settles on the server, so working links appear without waiting for the
+ * slowest host in the batch; the promise still resolves with every result.
+ */
+export async function checkWatchLinks(identity: WatchSourceIdentity, linkIds: string[], signal?: AbortSignal, force = false,
+  onCheck?: (check: WatchLinkCheck) => void): Promise<WatchLinkCheck[]> {
   const response = await fetchWithAuth("/api/watch-sources/check", {
     method: "POST", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(55_000)]) : AbortSignal.timeout(55_000),
+    ...(onCheck ? { headers: { Accept: "application/x-ndjson" } } : {}),
     body: JSON.stringify({ ...identity, linkIds, ...(force ? { force: true } : {}) }),
   });
-  const data = await response.json().catch(() => null);
   if (!response.ok) {
+    const data = await response.json().catch(() => null);
     const retryAfter = Number(response.headers.get("Retry-After"));
     throw Object.assign(new Error(data?.error || "Unable to check links"), {
       retryAfterMs: Number.isFinite(retryAfter) ? Math.min(60_000, Math.max(0, retryAfter * 1000)) : 0,
     });
   }
+  if (onCheck && response.headers.get("content-type")?.includes("application/x-ndjson")) return readCheckEvents(response, linkIds, onCheck);
+  const data = await response.json().catch(() => null);
   if (!Array.isArray(data?.checks)) throw new Error("The link check was incomplete");
+  for (const check of data.checks as WatchLinkCheck[]) onCheck?.(check);
   return data.checks;
+}
+
+async function readCheckEvents(response: Response, linkIds: string[], onCheck: (check: WatchLinkCheck) => void): Promise<WatchLinkCheck[]> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("The link check was incomplete");
+  const decoder = new TextDecoder();
+  const checks: WatchLinkCheck[] = [];
+  let buffer = "";
+  let done = false;
+  const consume = (line: string) => {
+    if (!line.trim()) return;
+    const event = JSON.parse(line) as WatchCheckEvent;
+    if (event.type === "done") { done = true; return; }
+    if (event.type !== "check" || !linkIds.includes(event.check?.linkId)) return;
+    checks.push(event.check);
+    onCheck(event.check);
+  };
+  try {
+    while (!done) {
+      const { value, done: ended } = await reader.read();
+      buffer += decoder.decode(value, { stream: !ended });
+      if (buffer.length > 1_000_000) throw new Error("The link check was too large");
+      let end: number;
+      while (!done && (end = buffer.indexOf("\n")) >= 0) { consume(buffer.slice(0, end)); buffer = buffer.slice(end + 1); }
+      if (ended) { if (buffer.trim()) consume(buffer); break; }
+    }
+    if (!done) throw new Error("The link check was incomplete");
+    return checks;
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

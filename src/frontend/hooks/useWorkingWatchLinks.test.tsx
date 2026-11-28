@@ -27,6 +27,40 @@ describe("working-only source lists", () => {
     expect(hook.current.confirmed.map((item) => item.link.id)).toEqual([base.id]);
     expect(hook.current.isChecking).toBe(false);
   });
+  it("shows each working link as its own check streams in, before the slowest host in the batch answers", async () => {
+    let finish!: (checks: WatchLinkCheck[]) => void;
+    let stream!: (check: WatchLinkCheck) => void;
+    mocks.check.mockImplementation((_identity, _ids, _signal, _force, onCheck: (check: WatchLinkCheck) => void) => {
+      stream = onCheck; return new Promise((resolve) => { finish = resolve; });
+    });
+    const second = { ...base, id: "second", resolution: 1080, quality: "1080p", url: "https://hubcdn.club/file/second" };
+    const slow = { ...base, id: "slow", url: "https://hubcdn.club/file/slow" };
+    const { result: hook } = renderHook(() => useWorkingWatchLinks([base, second, slow], identity()));
+    await act(async () => stream(result(base)));
+    expect(hook.current.confirmed.map((item) => item.link.id)).toEqual([base.id]);
+    expect(hook.current.checkedCount).toBe(1);
+    // A better link verified later is appended, not inserted above what is already shown.
+    await act(async () => stream(result(second)));
+    expect(hook.current.confirmed.map((item) => item.link.id)).toEqual([base.id, second.id]);
+    expect(hook.current.isChecking).toBe(true);
+    await act(async () => finish([result(base), result(second)]));
+    expect(hook.current.confirmed.map((item) => item.link.id)).toEqual([base.id, second.id]);
+    expect(hook.current.checkedCount).toBe(3);
+    expect(hook.current.isChecking).toBe(false);
+  });
+  it("checks the open tab's kind of link first", () => {
+    const pack = { ...base, id: "pack", scope: "season" as const, episode: null, resolution: 2160, quality: "2160p", url: "https://hubcdn.club/file/pack" };
+    const player = { ...base, id: "player", kind: "watch" as const, host: "hdstream4u.com", resolution: 480, quality: "480p", url: "https://hdstream4u.com/file/abcdefghijkl" };
+    const files = Array.from({ length: 4 }, (_, i) => ({ ...base, id: `file${i}`, url: `https://hubcdn.club/file/file${i}` }));
+    mocks.check.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useWorkingWatchLinks([pack, ...files, player], identity(), false, undefined, "watch"));
+    // A low-quality in-app player beats a 4K season pack on the Watch tab.
+    expect(mocks.check.mock.calls[0][1][0]).toBe("player");
+    expect(mocks.check.mock.calls.flatMap((call) => call[1]).at(-1)).toBe("pack");
+    cleanup(); mocks.check.mockClear(); resetCheckBudgetForTests(); id++;
+    renderHook(() => useWorkingWatchLinks([player, ...files, pack], identity(), false, undefined, "download"));
+    expect(mocks.check.mock.calls.flatMap((call) => call[1]).at(-1)).toBe("player");
+  });
   it("tries a second player in the first batch when one host supplies many links", () => {
     const first = Array.from({ length: 5 }, (_, i) => ({ ...base, id: `first${i}`, url: `https://hubcdn.club/file/first${i}` }));
     const alternate = { ...base, id: "alternate", host: "hdstream4u.com", kind: "watch" as const,

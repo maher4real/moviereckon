@@ -4,7 +4,8 @@ import type { SourceMediaType } from "@/shared/types/watchSources";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import LoadingIndicator from "./LoadingIndicator";
-import { isRemoteBack } from "@/frontend/lib/tvPlayback";
+import { isRemoteBack, isTvBrowser } from "@/frontend/lib/tvPlayback";
+import { cn } from "@/shared/lib/utils";
 
 const DetailWatchSection = lazy(() => import("./DetailWatchSection"));
 
@@ -22,6 +23,8 @@ export interface DetailWatchProps {
 function DeferredContent(props: DetailWatchProps) {
   const [open, setOpen] = useState(false);
   const primary = !props.variant || props.variant === "content";
+  // Ten-foot layout: wider popup and strong focus rings for a remote.
+  const tv = open && isTvBrowser();
   const label = props.variant === "episode" ? `Watch episode ${props.episode}` :
     props.variant === "season" ? `Watch season ${props.season}` : props.contentType === "movie" ? "Watch movie" : "Watch series";
   return <div className={primary ? undefined : "px-4 py-3"}>
@@ -32,7 +35,8 @@ function DeferredContent(props: DetailWatchProps) {
       {open && <DialogContent onKeyDown={(event) => {
         // A TV remote's Back closes the popup instead of leaving the page.
         if (isRemoteBack(event)) { event.preventDefault(); setOpen(false); }
-      }} className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center">
+      }} data-tv={tv || undefined} className={cn("flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center",
+        tv && "tv-ui sm:max-w-4xl")}>
         <div className="border-b border-border px-5 py-5 pr-12 sm:px-6">
           <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-primary">Watch & download</p>
           <DialogTitle className="break-words text-xl sm:text-2xl">{props.title}</DialogTitle>

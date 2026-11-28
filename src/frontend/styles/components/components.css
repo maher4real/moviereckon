@@ -467,6 +467,27 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .watch-search-sweep, .watch-search-glow { animation: none; }
+/* A verified link card arrives on its own, one at a time. */
+@keyframes watch-card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
+.watch-card-enter {
+  animation: watch-card-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch-search-sweep, .watch-search-glow, .watch-card-enter { animation: none; }
+}
+
+/* TV (remote / D-pad) layout for the watch popup: spatial navigation moves
+   real focus, so every focusable control shows a thick, unmistakable ring. */
+.tv-ui :is(button, a, summary, [tabindex]):focus {
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: 3px;
+}
+.tv-ui :is(button, a, summary)[aria-pressed="true"]:focus,
+.tv-ui [role="tab"][data-state="active"]:focus {
+  outline-color: hsl(var(--foreground));
+}
+.tv-ui { font-size: 1.0625rem; }
+.tv-ui :is(button, a, summary) { min-height: 3rem; scroll-margin: 4rem; }
