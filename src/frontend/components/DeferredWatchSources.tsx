@@ -4,6 +4,7 @@ import type { SourceMediaType } from "@/shared/types/watchSources";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import LoadingIndicator from "./LoadingIndicator";
+import { isRemoteBack } from "@/frontend/lib/tvPlayback";
 
 const DetailWatchSection = lazy(() => import("./DetailWatchSection"));
 
@@ -28,7 +29,10 @@ function DeferredContent(props: DetailWatchProps) {
       <DialogTrigger asChild><Button type="button" variant={primary ? "default" : "outline"} className="min-h-11 gap-2 px-5">
         <Play className="h-4 w-4" aria-hidden="true" />{label}
       </Button></DialogTrigger>
-      {open && <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center">
+      {open && <DialogContent onKeyDown={(event) => {
+        // A TV remote's Back closes the popup instead of leaving the page.
+        if (isRemoteBack(event)) { event.preventDefault(); setOpen(false); }
+      }} className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl [&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center">
         <div className="border-b border-border px-5 py-5 pr-12 sm:px-6">
           <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-primary">Watch & download</p>
           <DialogTitle className="break-words text-xl sm:text-2xl">{props.title}</DialogTitle>

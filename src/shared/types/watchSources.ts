@@ -18,6 +18,9 @@ export interface DirectMediaSource {
   referrerPolicy?: "no-referrer";
   // Validated provider playlist metadata; media still loads from its public CDN.
   hlsPlaylist?: string;
+  // `url` is a public playlist of plain MPEG-TS that a browser's native HLS
+  // player can open by itself when hls.js (Media Source Extensions) is unavailable.
+  nativePlayback?: true;
   captions?: { url: string; language: string; label: string }[];
   // Set only after a provider adapter checks the file identity and media bytes.
   mediaVerified?: true;

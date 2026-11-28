@@ -103,7 +103,7 @@ export async function resolveHdStreamMedia(candidates: DirectMediaSource[], requ
           if (bytes[offset] === 0x47 && bytes[offset + 188] === 0x47 && bytes[offset + 376] === 0x47) { transportStream = true; break; }
         }
         if (transportStream) sources.push({ url: choice.url.href, format: "hls", label: choice.label,
-          referrerPolicy: "no-referrer", hlsPlaylist: media.text });
+          referrerPolicy: "no-referrer", hlsPlaylist: media.text, nativePlayback: true });
       } catch { /* Preserve independently working qualities. */ }
     }
     return sources;

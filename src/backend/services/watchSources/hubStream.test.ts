@@ -75,6 +75,8 @@ describe("HubStream published metadata resolution", () => {
       { url: variantUrl(2), label: "HubStream · 1080p", format: "hls", referrerPolicy: "no-referrer" },
     ]);
     for (const source of result) expect(source.hlsPlaylist).toBe(playlist());
+    // Segments carry an image prefix only hls.js skips; a native HLS player must not be handed these.
+    for (const source of result) expect(source.nativePlayback).toBeUndefined();
     expect(request.mock.calls.slice(0, 3).map(([url]) => url)).toEqual([
       "https://hubstream.art/api/v1/info?id=d5qe6v", "https://hubstream.art/api/v1/video?id=d5qe6v&w=1280&h=720&r=", masterUrl,
     ]);

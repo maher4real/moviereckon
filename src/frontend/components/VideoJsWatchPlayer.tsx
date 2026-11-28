@@ -1,25 +1,38 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Maximize, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { Video, VideoPlayer, VideoSkin } from "@videojs/react/video";
 import { HlsJsVideo } from "@videojs/react/media/hlsjs-video";
 import "@videojs/react/video/skin.css";
 import type { DirectMediaSource } from "@/shared/types/watchSources";
+import { isTvBrowser, playbackTimeouts, remoteAction, REMOTE_SEEK_SECONDS, type RemoteAction } from "@/frontend/lib/tvPlayback";
 
 export interface PlaybackPosition { time: number; paused: boolean; muted: boolean; volume: number; rate: number }
 
-const STALL_TIMEOUT_MS = 15_000;
 /** A source that has not produced metadata by now is treated as dead, not slow. */
-export const LOAD_TIMEOUT_MS = 15_000;
+export const LOAD_TIMEOUT_MS = playbackTimeouts(false).load;
 /** After this long without a first frame, say so and offer to move on now. */
-export const SLOW_LOAD_MS = 8_000;
+export const SLOW_LOAD_MS = playbackTimeouts(false).slow;
 
 /** Label a source for the picker: its resolution if known, else "Auto" for an adaptive stream. */
 export function sourceLabel(source: DirectMediaSource, index: number) {
   return source.label.match(/\b(?:\d{3,4}p|[48]K)\b/i)?.[0] || (source.format === "hls" ? "Auto" : `Source ${index + 1}`);
 }
 
-export default function VideoJsWatchPlayer({ title, sources, positionRef, onFailure, onProgress, onPrefsChange, onEnded }: {
+const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
+function enterFullscreen(frame: HTMLElement | null, element: HTMLVideoElement | null) {
+  const target = frame as (HTMLElement & { webkitRequestFullscreen?: () => void }) | null;
+  const video = element as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+  try {
+    if (target?.requestFullscreen) void target.requestFullscreen().catch(() => video?.webkitEnterFullscreen?.());
+    else if (target?.webkitRequestFullscreen) target.webkitRequestFullscreen();
+    else video?.webkitEnterFullscreen?.();
+  } catch { /* Fullscreen is optional; playback continues inline. */ }
+}
+
+export default function VideoJsWatchPlayer({ title, sources, positionRef, onFailure, onProgress, onPrefsChange, onEnded, tv = isTvBrowser() }: {
   title: string;
   sources: DirectMediaSource[];
   positionRef: RefObject<PlaybackPosition | null>;
@@ -28,10 +41,15 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   onProgress?: (time: number, duration: number) => void;
   onPrefsChange?: (prefs: { volume: number; muted: boolean; rate: number }) => void;
   onEnded?: () => void;
+  /** Remote-control layout: longer start-up allowance, on-screen transport buttons, arrow keys move focus. */
+  tv?: boolean;
 }) {
+  const timeouts = playbackTimeouts(tv);
   const [choice, setChoice] = useState(0);
   const [manifestUrl, setManifestUrl] = useState<{ text: string; url: string }>();
   const video = useRef<HTMLVideoElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const wantsPlayback = useRef(false);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   function clearStall() {
@@ -45,6 +63,10 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   const playlist = source?.hlsPlaylist;
   const loaded = useRef(false);
   const [slow, setSlow] = useState(false);
+  // The browser refused to start without a fresh press (TV web views and
+  // stricter autoplay policies). Waiting on the viewer is not a dead source.
+  const [needsPress, setNeedsPress] = useState(false);
+  const [paused, setPaused] = useState(true);
   const lastReport = useRef(0);
   const reportFailure = useRef(onFailure);
   useEffect(() => { reportFailure.current = onFailure; });
@@ -56,16 +78,83 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   }, [playlist]);
 
   const src = !source ? undefined : playlist ? (manifestUrl?.text === playlist ? manifestUrl.url : undefined) : source.url;
-  // Some hosts accept the connection and then never send media: no error event
-  // fires, so a missing first frame of metadata counts as a failure too.
   const sourceUrl = source?.url;
+
+  function requestPlay() {
+    const element = video.current;
+    if (!element) return;
+    wantsPlayback.current = true;
+    const started = element.play();
+    void started?.then(() => setNeedsPress(false), (failure: unknown) => {
+      if ((failure as { name?: unknown } | null)?.name === "NotAllowedError") setNeedsPress(true);
+    });
+  }
+
+  function seekBy(seconds: number) {
+    const element = video.current;
+    if (!element) return;
+    const end = Number.isFinite(element.duration) ? element.duration : Number.POSITIVE_INFINITY;
+    element.currentTime = Math.max(0, Math.min(end, element.currentTime + seconds));
+  }
+
+  // Ask to play as soon as the element has a source: some TV browsers do not
+  // load anything (not even metadata) until play() is called.
   useEffect(() => {
-    if (!src || !sourceUrl) return;
     loaded.current = false;
-    const timer = setTimeout(() => { if (!loaded.current) reportFailure.current(sourceUrl); }, LOAD_TIMEOUT_MS);
-    const hint = setTimeout(() => { if (!loaded.current) setSlow(true); }, SLOW_LOAD_MS);
+    if (!src || positionRef.current?.paused) return;
+    const start = setTimeout(requestPlay, 0);
+    return () => clearTimeout(start);
+    // requestPlay only touches refs and state setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+
+  // Some hosts accept the connection and then never send media: no error event
+  // fires, so a missing first frame of metadata counts as a failure too. The
+  // clock does not run while the browser waits for the viewer to press play.
+  useEffect(() => {
+    if (!src || !sourceUrl || needsPress || loaded.current) return;
+    const timer = setTimeout(() => { if (!loaded.current) reportFailure.current(sourceUrl); }, timeouts.load);
+    const hint = setTimeout(() => { if (!loaded.current) setSlow(true); }, timeouts.slow);
     return () => { clearTimeout(timer); clearTimeout(hint); setSlow(false); };
-  }, [src, sourceUrl]);
+  }, [src, sourceUrl, needsPress, timeouts.load, timeouts.slow]);
+
+  // Put the remote's focus on the player so OK and the arrows work right away.
+  useEffect(() => {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (tv || !active || active === document.body) frame.current?.focus({ preventScroll: true });
+    if (tv) frame.current?.scrollIntoView?.({ block: "nearest" });
+  }, [tv]);
+
+  useEffect(() => {
+    const target = root.current;
+    if (!target) return;
+    const onKey = (event: KeyboardEvent) => {
+      const element = video.current;
+      if (!element || event.defaultPrevented) return;
+      // Media keys work anywhere in the player; OK and left/right only on the
+      // focused picture, so buttons keep their own Enter and arrow behaviour.
+      const onFrame = event.target === frame.current;
+      const action: RemoteAction | null = remoteAction(event) ??
+        (onFrame && (event.key === "Enter" || event.key === " ") ? "toggle" :
+          onFrame && event.key === "ArrowRight" ? "forward" : onFrame && event.key === "ArrowLeft" ? "rewind" : null);
+      if (action) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (action === "toggle") { if (element.paused) requestPlay(); else element.pause(); }
+        else if (action === "play") requestPlay();
+        else if (action === "pause" || action === "stop") element.pause();
+        else seekBy(action === "forward" ? REMOTE_SEEK_SECONDS : -REMOTE_SEEK_SECONDS);
+        return;
+      }
+      // On a remote, up/down must move focus between the player and the
+      // buttons around it, not change the volume (the TV has its own).
+      if (tv && (event.key === "ArrowUp" || event.key === "ArrowDown")) event.stopPropagation();
+    };
+    target.addEventListener("keydown", onKey, true);
+    // requestPlay and seekBy only touch refs and state setters, so the first render's copies stay valid.
+    return () => target.removeEventListener("keydown", onKey, true);
+  }, [tv]);
+
   if (!source) return null;
   function rememberPosition() {
     const element = video.current;
@@ -81,7 +170,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   }
   function watchForStall() {
     if (wantsPlayback.current && stallTimer.current === null) {
-      stallTimer.current = setTimeout(failed, STALL_TIMEOUT_MS);
+      stallTimer.current = setTimeout(failed, timeouts.stall);
     }
   }
   const props = {
@@ -90,15 +179,15 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     preload: "metadata" as const,
     "aria-label": title,
     onError: failed,
-    onPlay: () => { wantsPlayback.current = true; watchForStall(); },
+    onPlay: () => { wantsPlayback.current = true; setPaused(false); setNeedsPress(false); watchForStall(); },
     onWaiting: watchForStall,
     onPlaying: clearStall,
     onPause: () => {
-      wantsPlayback.current = false; clearStall();
+      wantsPlayback.current = false; setPaused(true); clearStall();
       const element = video.current;
       if (element && onProgress) onProgress(element.currentTime, element.duration);
     },
-    onEnded: () => { clearStall(); wantsPlayback.current = false; onEnded?.(); },
+    onEnded: () => { clearStall(); wantsPlayback.current = false; setPaused(true); onEnded?.(); },
     onTimeUpdate: () => {
       const element = video.current;
       if (!element || !onProgress || Date.now() - lastReport.current < 5_000) return;
@@ -123,26 +212,47 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
       element.volume = previous.volume;
       element.playbackRate = previous.rate;
       if (Number.isFinite(previous.time) && previous.time < element.duration) element.currentTime = previous.time;
-      if (!previous.paused) void element.play().catch(() => {});
+      if (!previous.paused && element.paused) requestPlay();
     },
   };
   const captions = source.captions?.map((track) => <track key={track.url} src={track.url} kind="subtitles" srcLang={track.language} label={track.label} />);
-  return <div className="space-y-2">
-    {src && <VideoPlayer title={title}>
-      <VideoSkin className="aspect-video w-full overflow-hidden rounded-lg bg-black" style={{ "--media-controls-before-start": "visible" } as CSSProperties}>
-        {source.format === "hls" ?
-          <HlsJsVideo key={src} {...props} source={{ src, type: "application/vnd.apple.mpegurl" }}>{captions}</HlsJsVideo> :
-          <Video key={src} {...props} src={src}>{captions}</Video>}
-      </VideoSkin>
-    </VideoPlayer>}
+  const transport = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-foreground/[0.08] px-4 text-sm font-semibold text-foreground transition-colors hover:bg-primary/15 " + focusRing;
+  return <div ref={root} className="space-y-2">
+    <div ref={frame} tabIndex={0} role="group" aria-label={`${title} player`} data-tv={tv || undefined}
+      className={"relative overflow-hidden rounded-lg bg-black outline-none " + focusRing + " data-[tv]:focus:ring-2 data-[tv]:focus:ring-ring data-[tv]:focus:ring-offset-2 data-[tv]:focus:ring-offset-background"}>
+      {src && <VideoPlayer title={title}>
+        <VideoSkin className="aspect-video w-full overflow-hidden rounded-lg bg-black" style={{ "--media-controls-before-start": "visible" } as CSSProperties}>
+          {source.format === "hls" ?
+            <HlsJsVideo key={src} {...props} source={{ src, type: "application/vnd.apple.mpegurl" }}>{captions}</HlsJsVideo> :
+            <Video key={src} {...props} src={src}>{captions}</Video>}
+        </VideoSkin>
+      </VideoPlayer>}
+      {needsPress && <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/60">
+        <button type="button" autoFocus onClick={() => { setNeedsPress(false); requestPlay(); }}
+          className={"inline-flex min-h-14 items-center gap-3 rounded-full bg-primary px-8 text-lg font-semibold text-primary-foreground shadow-lg shadow-primary/30 hover:bg-primary/90 " + focusRing}>
+          <Play className="h-6 w-6 fill-current" aria-hidden="true" />{tv ? "Press OK to play" : "Play"}
+        </button>
+      </div>}
+    </div>
+    {tv && <div role="toolbar" aria-label="Playback controls" className="flex flex-wrap items-center gap-2">
+      <button type="button" className={transport} onClick={() => seekBy(-REMOTE_SEEK_SECONDS)} aria-label={`Back ${REMOTE_SEEK_SECONDS} seconds`}>
+        <RotateCcw className="h-5 w-5" aria-hidden="true" />{REMOTE_SEEK_SECONDS}s</button>
+      <button type="button" className={transport.replace("bg-foreground/[0.08] ", "bg-primary text-primary-foreground hover:bg-primary/90 ")}
+        onClick={() => { if (video.current?.paused) requestPlay(); else video.current?.pause(); }}>
+        {paused ? <Play className="h-5 w-5 fill-current" aria-hidden="true" /> : <Pause className="h-5 w-5 fill-current" aria-hidden="true" />}{paused ? "Play" : "Pause"}</button>
+      <button type="button" className={transport} onClick={() => seekBy(REMOTE_SEEK_SECONDS)} aria-label={`Forward ${REMOTE_SEEK_SECONDS} seconds`}>
+        <RotateCw className="h-5 w-5" aria-hidden="true" />{REMOTE_SEEK_SECONDS}s</button>
+      <button type="button" className={transport} onClick={() => enterFullscreen(frame.current, video.current)}>
+        <Maximize className="h-5 w-5" aria-hidden="true" />Full screen</button>
+    </div>}
     {slow && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-foreground/[0.05] px-3 py-2 text-xs text-muted-foreground">
       This stream is slow to start.
-      <button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => { setSlow(false); failed(); }}>Try another source</button>
+      <button type="button" className={"min-h-9 rounded font-semibold text-primary underline-offset-2 hover:underline " + focusRing} onClick={() => { setSlow(false); failed(); }}>Try another source</button>
     </div>}
     {sources.length > 1 && <div role="radiogroup" aria-label="Video source" className="flex flex-wrap items-center gap-1.5">
       <span className="mr-1 text-xs font-medium text-muted-foreground">Source</span>
       {sources.map((item, index) => <button key={index} type="button" role="radio" aria-checked={index === choice} title={item.label}
-        className={"min-h-9 rounded-md px-3 text-xs font-semibold tabular-nums transition-colors " +
+        className={"min-h-9 rounded-md px-3 text-xs font-semibold tabular-nums transition-colors " + focusRing + " " +
           (index === choice ? "bg-primary text-primary-foreground" : "bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/10")}
         onClick={() => {
           if (index === choice) return;

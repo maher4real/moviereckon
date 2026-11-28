@@ -18,3 +18,12 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// jsdom has no Media Source Extensions; stand in for a desktop browser where hls.js runs.
+// Tests for browsers without MSE pass their own support to the playback helpers.
+if (!("MediaSource" in window)) {
+  Object.defineProperty(window, "MediaSource", {
+    writable: true, configurable: true,
+    value: class { static isTypeSupported() { return true; } },
+  });
+}

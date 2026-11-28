@@ -7,6 +7,7 @@ import LoadingIndicator from "./LoadingIndicator";
 import { fileDetails } from "./ResolveDownloadButton";
 import type { PlaybackPosition } from "./VideoJsWatchPlayer";
 import { clearProgress, formatClock, playerPrefs, resumePoint, saveProgress, savePlayerPrefs } from "@/frontend/lib/watchProgress";
+import { detectMediaSupport, planPlayback } from "@/frontend/lib/tvPlayback";
 
 const UP_NEXT_SECONDS = 10;
 
@@ -40,6 +41,10 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
 }) {
   const [attempt, setAttempt] = useState({ option: selected, run: 0, refreshed: false, version: 0, excluded: [] as string[], retryUrl: undefined as string | undefined });
   const [exhausted, setExhausted] = useState(false);
+  // What this browser can play: TV browsers without Media Source Extensions get
+  // native HLS where a stream allows it, and skip the rest straight away.
+  const [support] = useState(() => detectMediaSupport());
+  const [browserLimited, setBrowserLimited] = useState(false);
   const attemptedOptions = useRef(new Set<string>([selected.key]));
   const handled = useRef<typeof attempt | null>(null);
   // Resume where this device left off, with the viewer's usual volume and speed.
@@ -68,11 +73,13 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const sources = (resolved.data ?? []).filter((source) => source.url === retryUrl || !excluded.includes(source.url));
+  const plan = planPlayback((resolved.data ?? []).filter((source) => source.url === retryUrl || !excluded.includes(source.url)), support);
+  const sources = plan.sources;
 
   function recover(failedUrl?: string) {
     if (handled.current === attempt) return;
     handled.current = attempt;
+    if (plan.unsupported) setBrowserLimited(true);
     const rejected = failedUrl ? [...excluded, failedUrl] : excluded;
     const expiredFile = !failedUrl && resolved.isSuccess && !resolved.data.length && !!option.files?.length;
     if (option.saved && !refreshed && (failedUrl || expiredFile)) {
@@ -116,7 +123,8 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
 
   return <div className="space-y-2">
     {exhausted ? <div role="alert" className="space-y-3 rounded-lg border border-border/60 p-3 text-sm">
-      <p>None of the streams would play here. {external.length ? "The source’s own player may still work." : ""}</p>
+      <p>{browserLimited ? "This browser can’t play these streams in the MovieReckon player: it has no Media Source Extensions, and its built-in HLS player can’t open them." :
+        "None of the streams would play here."} {external.length ? "The source’s own player may still work." : ""}</p>
       {external.length > 0 && <div className="flex flex-wrap gap-2">{external.slice(0, 3).map((item) => <a key={item.href} href={item.href}
         target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
         className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">

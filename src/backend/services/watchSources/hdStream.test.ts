@@ -24,8 +24,9 @@ function provider(options: { master?: string; media?: string; segmentStatus?: nu
 describe("HDStream media verification", () => {
   it("returns a self-contained playlist only after a bounded media/CORS probe succeeds", async () => {
     const request = provider();
+    // Plain MPEG-TS from a public playlist: native HLS players (TV browsers without MSE) can open the URL itself.
     expect(await resolveHdStreamMedia([candidate], request)).toEqual([
-      { url: variant, label: "HDStream · 1080p", format: "hls", referrerPolicy: "no-referrer", hlsPlaylist: mediaText },
+      { url: variant, label: "HDStream · 1080p", format: "hls", referrerPolicy: "no-referrer", hlsPlaylist: mediaText, nativePlayback: true },
     ]);
     expect(request).toHaveBeenCalledTimes(3);
     expect(request.mock.calls[2]).toEqual([segment, expect.objectContaining({ headers: { Range: "bytes=0-1023" }, redirect: "manual", signal: expect.any(AbortSignal) })]);
