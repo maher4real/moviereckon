@@ -25,7 +25,6 @@ import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { AuthProvider, useAuth } from "@/frontend/hooks/useAuth";
 import { UserDataProvider } from "@/frontend/hooks/useUserData";
 import { WatchlistProvider } from "@/frontend/hooks/useWatchlist";
-import WatchlistPanel from "@/frontend/components/WatchlistPanel";
 import ErrorBoundary from "@/frontend/components/ErrorBoundary";
 import StartupSoundManager from "@/frontend/components/StartupSoundManager";
 import AuthTransitionOverlay from "@/frontend/components/AuthTransitionOverlay";
@@ -76,6 +75,19 @@ const InfoPage = lazy(routeLoaders.infoPage);
 const ForgotPassword = lazy(routeLoaders.forgotPassword);
 const ResetPassword = lazy(routeLoaders.resetPassword);
 const Landing = lazy(routeLoaders.landing);
+// Signed-in only (renders nothing for visitors) and pulls in dnd-kit, the vaul
+// drawer and several Radix menus, so keep it out of the shared entry chunk.
+const WatchlistPanel = lazy(() => import("@/frontend/components/WatchlistPanel"));
+
+function DeferredWatchlistPanel() {
+  const { user } = useAuth();
+  if (!user) return null;
+  return (
+    <Suspense fallback={null}>
+      <WatchlistPanel />
+    </Suspense>
+  );
+}
 
 function useIdleRoutePreload(enabled: boolean) {
   useEffect(() => {
@@ -143,13 +155,17 @@ function ShortContentRedirect({ contentType }: { contentType: "movie" | "tv" }) 
 function RouteTransition({ children }: { children: ReactNode }) {
   const location = useLocation();
   const shouldReduceMotion = useReducedMotion();
+  // The first location ("default" key) is the server-rendered page. Animating it
+  // from opacity 0 would hide the SSR HTML until hydration, so only client-side
+  // navigations fade in.
+  const isInitialEntry = location.key === "default";
 
   // Enter-only animation: no exit phase, so navigation never waits on the
   // outgoing page.
   return (
     <motion.div
       key={location.pathname}
-      initial={{ opacity: 0 }}
+      initial={isInitialEntry ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: shouldReduceMotion ? 0.01 : 0.18, ease: [0.22, 1, 0.36, 1] }}
       className="min-h-screen"
@@ -263,7 +279,7 @@ const App = ({
                       <StartupSoundManager />
                       <AuthenticatedRoutePreload />
                       <AuthTransitionOverlay />
-                      <WatchlistPanel />
+                      <DeferredWatchlistPanel />
                       <Suspense fallback={<RouteSkeleton />}>
                         <GlassPageFrame>
                           <RouteTransition>

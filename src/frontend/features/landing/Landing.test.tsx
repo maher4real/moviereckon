@@ -78,7 +78,7 @@ describe("MovieReckon landing page", () => {
       vote_count: 1200,
     };
     vi.mocked(useQuery).mockImplementation(((options: { queryKey: string[] }) => ({
-      data: options.queryKey[0] === "landing-trending-movies" ? [movie, { ...movie, id: 2, title: "Second" }, { ...movie, id: 3, title: "Third" }] : undefined,
+      data: options.queryKey[0] === "trending-movies" ? [movie, { ...movie, id: 2, title: "Second" }, { ...movie, id: 3, title: "Third" }] : undefined,
     })) as unknown as typeof useQuery);
 
     renderLanding();

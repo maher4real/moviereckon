@@ -1,5 +1,6 @@
 import BrandLogo from "@/frontend/components/BrandLogo";
 import PosterWall from "@/frontend/components/PosterWall";
+import { useHydrated } from "@/frontend/hooks/useHydrated";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { getPosterUrl } from "@/shared/lib/tmdb";
 import { TMDB_FALLBACK_POSTERS } from "@/shared/lib/tmdbFallbacks";
@@ -99,11 +100,16 @@ const LOADING_POSTERS = TMDB_FALLBACK_POSTERS.map((poster, index) => ({
 }));
 
 function LoadingPosterCarouselBackdrop() {
+  // In the server HTML this skeleton is only the Suspense fallback that the
+  // streamed page replaces moments later, yet its ~36 posters would still be
+  // downloaded ahead of the app's JavaScript. Render the wall only for
+  // client-side loading states, where it is actually seen.
+  const hydrated = useHydrated();
   return (
     <div className="absolute inset-0 overflow-hidden">
       <div className="absolute inset-0 scale-110 -rotate-2">
         <div className="h-full opacity-62" style={{ filter: "saturate(1.12) contrast(1.04) brightness(0.92)" }}>
-          <PosterWall posters={LOADING_POSTERS} rows={3} />
+          {hydrated && <PosterWall posters={LOADING_POSTERS} rows={3} />}
         </div>
       </div>
       <div className="absolute inset-0 bg-black/24" />

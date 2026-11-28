@@ -191,3 +191,30 @@
     background: hsl(var(--primary) / 0.45);
   }
 }
+
+/*
+ * Landing hero intro. Runs from the first paint of the server-rendered HTML
+ * rather than after hydration, so the headline (the LCP element) is never held
+ * back by JavaScript. `backwards` keeps the start frame during the delay and
+ * hands the transform back once finished (the showcase parallax sets its own).
+ */
+@keyframes landing-hero-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--hero-in-y, 18px), 0) scale(var(--hero-in-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.landing-hero-in {
+  animation: landing-hero-in var(--hero-in-duration, 0.5s) cubic-bezier(0.215, 0.61, 0.355, 1) var(--hero-in-delay, 0s) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero-in {
+    animation: none;
+  }
+}

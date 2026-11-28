@@ -163,6 +163,9 @@ export default function PosterShowcase({ slides: rawSlides, label, interval = 60
                 sizes="(max-width: 640px) 46vw, 240px"
                 fallbackSrc="/fallbacks/poster.svg"
                 priority={index === 0}
+                // Side slides are partly covered and dimmed; let the app's
+                // scripts and the spotlight poster win the bandwidth race.
+                fetchPriority={index === 0 ? undefined : "low"}
                 // Load one slot beyond what is visible, so a poster is ready
                 // before rotation brings it into view.
                 loading={distance <= VISIBLE_RADIUS + 1 ? "eager" : "lazy"}

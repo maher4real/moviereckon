@@ -61,6 +61,9 @@ interface UpcomingPage {
 }
 
 const SSR_PREFETCH_BUDGET_MS = 1200;
+// Landing and sign-in only need three cached lists for their poster showcase;
+// never let a cold TMDB call hold that HTML for long.
+const SSR_SHOWCASE_PREFETCH_BUDGET_MS = 600;
 
 const BOLLYWOOD_LANGUAGE_LIST = ["hi", "gu", "ta", "te", "kn"] as const;
 
@@ -151,11 +154,38 @@ async function prefetchSearchQueries(queryClient: QueryClient) {
   });
 }
 
-async function prefetchHomeCriticalQueries(queryClient: QueryClient) {
+// The landing hero, the sign-in showcase and the auth transition overlay all
+// read these three lists. Rendering them on the server means the first HTML
+// already shows the real posters, instead of built-in fallbacks that are
+// downloaded and then replaced (a second set of images plus a layout shift).
+async function prefetchShowcaseQueries(queryClient: QueryClient) {
   await Promise.allSettled([
     queryClient.prefetchQuery({
       queryKey: ["trending-movies"],
       queryFn: () => getServerTrendingMovies("week"),
+    }),
+    queryClient.prefetchQuery({
+      queryKey: ["trending-tv-week"],
+      queryFn: () => getServerTrendingTVShows("week"),
+    }),
+    queryClient.prefetchQuery({
+      queryKey: ["bollywood-movies"],
+      queryFn: () => getServerBollywoodMovies(),
+    }),
+  ]);
+}
+
+async function prefetchHomeCriticalQueries(queryClient: QueryClient) {
+  await Promise.allSettled([
+    // The hero and the first two shelves render from these before any
+    // secondary shelf is enabled.
+    queryClient.prefetchQuery({
+      queryKey: ["trending-movies"],
+      queryFn: () => getServerTrendingMovies("week"),
+    }),
+    queryClient.prefetchQuery({
+      queryKey: ["trending-tv-week"],
+      queryFn: () => getServerTrendingTVShows("week"),
     }),
     queryClient.prefetchQuery({
       queryKey: ["popular-tv"],
@@ -428,7 +458,7 @@ async function prefetchUpcomingQueries(queryClient: QueryClient, searchParams: S
   });
 }
 
-function shouldSkipVisualDehydration(pathname: string): boolean {
+function isShowcaseRoute(pathname: string): boolean {
   return pathname === "/" || pathname === "/auth";
 }
 
@@ -438,7 +468,9 @@ async function prefetchRouteData(
   searchParams: SearchParams,
   hasAuthenticatedUser: boolean,
 ) {
-  if (shouldSkipVisualDehydration(pathname)) {
+  if (isShowcaseRoute(pathname)) {
+    // Signed-in members are redirected from both routes, so skip the work.
+    if (!hasAuthenticatedUser) await prefetchShowcaseQueries(queryClient);
     return;
   }
 
@@ -515,7 +547,12 @@ export default async function SpaPage({ params, searchParams }: SpaPageProps) {
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     prefetchRouteData(queryClient, pathname, resolvedSearchParams, Boolean(initialUser)).catch(() => undefined),
-    new Promise<void>((resolve) => { budgetTimer = setTimeout(resolve, SSR_PREFETCH_BUDGET_MS); }),
+    new Promise<void>((resolve) => {
+      budgetTimer = setTimeout(
+        resolve,
+        isShowcaseRoute(pathname) ? SSR_SHOWCASE_PREFETCH_BUDGET_MS : SSR_PREFETCH_BUDGET_MS,
+      );
+    }),
   ]);
   clearTimeout(budgetTimer);
   const dehydratedState = dehydrate(queryClient);

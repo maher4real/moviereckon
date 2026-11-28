@@ -1,10 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import Lenis from "lenis";
 import {
   ArrowRight,
   Bookmark,
@@ -19,6 +16,9 @@ import {
   Sparkles,
   Tv,
 } from "lucide-react";
+import type { gsap as gsapInstance } from "gsap";
+import type { ScrollTrigger as ScrollTriggerInstance } from "gsap/ScrollTrigger";
+import type LenisInstance from "lenis";
 import { useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 
@@ -126,23 +126,88 @@ const features = [
   },
 ] as const;
 
+type Gsap = typeof gsapInstance;
+type ScrollTriggerPlugin = typeof ScrollTriggerInstance;
+type LenisClass = typeof LenisInstance;
+
+/** Hero intro timings, mirrored from the original GSAP timeline. */
+function heroIntro(delay: number, duration: number, y: number, scale = 1): CSSProperties {
+  return {
+    "--hero-in-delay": `${delay}s`,
+    "--hero-in-duration": `${duration}s`,
+    "--hero-in-y": `${y}px`,
+    "--hero-in-scale": scale,
+  } as CSSProperties;
+}
+
+/** Smooth scrolling, hero parallax and scroll reveals. Returns its cleanup. */
+function startScrollEffects(root: HTMLElement, gsap: Gsap, ScrollTrigger: ScrollTriggerPlugin, Lenis: LenisClass) {
+  gsap.registerPlugin(ScrollTrigger);
+  const lenis = new Lenis({
+    anchors: true,
+    autoRaf: false,
+    smoothWheel: true,
+    stopInertiaOnNavigate: true,
+  });
+  const raf = (time: number) => lenis.raf(time * 1000);
+
+  lenis.on("scroll", ScrollTrigger.update);
+  gsap.ticker.add(raf);
+  gsap.ticker.lagSmoothing(0);
+
+  const context = gsap.context(() => {
+    gsap.to("[data-parallax='ambient']", {
+      yPercent: 18,
+      ease: "none",
+      scrollTrigger: { trigger: "[data-section='hero']", start: "top top", end: "bottom top", scrub: 1.2 },
+    });
+
+    // Parallax the showcase wrapper only; the slides own their transforms.
+    gsap.to("[data-hero='showcase']", {
+      yPercent: 10,
+      ease: "none",
+      scrollTrigger: { trigger: "[data-section='hero']", start: "top top", end: "bottom top", scrub: 1 },
+    });
+
+    gsap.utils.toArray<HTMLElement>("[data-reveal]").forEach((element) => {
+      gsap.from(element, {
+        autoAlpha: 0,
+        y: 28,
+        duration: 0.75,
+        ease: "power3.out",
+        immediateRender: false,
+        scrollTrigger: { trigger: element, start: "top 88%", once: true },
+      });
+    });
+  }, root);
+
+  return () => {
+    context.revert();
+    lenis.destroy();
+    gsap.ticker.remove(raf);
+    gsap.ticker.lagSmoothing(500, 33);
+  };
+}
+
 export default function Landing() {
   const { user } = useAuth();
   const reduceMotion = useReducedMotion();
   const landingRef = useRef<HTMLDivElement>(null);
 
   const { data: trendingMovies } = useQuery({
-    queryKey: ["landing-trending-movies"],
+    // Same keys as the auth screen and its transition overlay, so the three
+    // lists are fetched once and reused when a visitor moves on to sign in.
+    queryKey: ["trending-movies"],
     queryFn: () => getTrendingMovies("week"),
     staleTime: 1000 * 60 * 10,
   });
   const { data: trendingTV } = useQuery({
-    queryKey: ["landing-trending-tv"],
+    queryKey: ["trending-tv-week"],
     queryFn: () => getTrendingTVShows("week"),
     staleTime: 1000 * 60 * 10,
   });
   const { data: bollywood } = useQuery({
-    queryKey: ["landing-bollywood"],
+    queryKey: ["bollywood-movies"],
     queryFn: () => getBollywoodMovies(),
     staleTime: 1000 * 60 * 10,
   });
@@ -215,61 +280,25 @@ export default function Landing() {
   const heroPosters = posters.slice(0, 7);
 
   useEffect(() => {
-    if (reduceMotion || !landingRef.current) return;
+    const root = landingRef.current;
+    if (reduceMotion || !root) return;
 
-    gsap.registerPlugin(ScrollTrigger);
-    const lenis = new Lenis({
-      anchors: true,
-      autoRaf: false,
-      smoothWheel: true,
-      stopInertiaOnNavigate: true,
-    });
-    const raf = (time: number) => lenis.raf(time * 1000);
+    // The hero intro is pure CSS (it runs from the first paint of the server
+    // HTML). GSAP and Lenis only drive scroll effects, so they load after the
+    // page is interactive instead of sitting on the critical path.
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
 
-    lenis.on("scroll", ScrollTrigger.update);
-    gsap.ticker.add(raf);
-    gsap.ticker.lagSmoothing(0);
-
-    const context = gsap.context(() => {
-      const timeline = gsap.timeline({ defaults: { ease: "power3.out" } });
-
-      timeline
-        .fromTo("[data-hero='eyebrow']", { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.45 })
-        .fromTo("[data-hero='headline'] > span", { autoAlpha: 0, y: 48 }, { autoAlpha: 1, y: 0, duration: 0.7, stagger: 0.11 }, "-=0.2")
-        .fromTo("[data-hero='copy']", { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.55 }, "-=0.38")
-        .fromTo("[data-hero='actions']", { autoAlpha: 0, y: 20 }, { autoAlpha: 1, y: 0, duration: 0.5 }, "-=0.3")
-        .fromTo("[data-hero='showcase']", { autoAlpha: 0, y: 46, scale: 0.97 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.8 }, "-=0.52");
-
-      gsap.to("[data-parallax='ambient']", {
-        yPercent: 18,
-        ease: "none",
-        scrollTrigger: { trigger: "[data-section='hero']", start: "top top", end: "bottom top", scrub: 1.2 },
-      });
-
-      // Parallax the showcase wrapper only; the slides own their transforms.
-      gsap.to("[data-hero='showcase']", {
-        yPercent: 10,
-        ease: "none",
-        scrollTrigger: { trigger: "[data-section='hero']", start: "top top", end: "bottom top", scrub: 1 },
-      });
-
-      gsap.utils.toArray<HTMLElement>("[data-reveal]").forEach((element) => {
-        gsap.from(element, {
-          autoAlpha: 0,
-          y: 28,
-          duration: 0.75,
-          ease: "power3.out",
-          immediateRender: false,
-          scrollTrigger: { trigger: element, start: "top 88%", once: true },
-        });
-      });
-    }, landingRef);
+    void Promise.all([import("gsap"), import("gsap/ScrollTrigger"), import("lenis")])
+      .then(([{ gsap }, { ScrollTrigger }, { default: Lenis }]) => {
+        if (disposed) return;
+        cleanup = startScrollEffects(root, gsap, ScrollTrigger, Lenis);
+      })
+      .catch(() => undefined);
 
     return () => {
-      context.revert();
-      lenis.destroy();
-      gsap.ticker.remove(raf);
-      gsap.ticker.lagSmoothing(500, 33);
+      disposed = true;
+      cleanup?.();
     };
   }, [reduceMotion]);
 
@@ -309,21 +338,21 @@ export default function Landing() {
 
           <div className="relative mx-auto grid w-full max-w-7xl items-center gap-10 lg:grid-cols-[0.94fr_1.06fr] lg:gap-6 xl:grid-cols-[0.9fr_1.1fr]">
             <div className="relative z-20 flex max-w-3xl flex-col items-start gap-7 lg:pr-4">
-              <div data-hero="eyebrow" className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.24em] text-white/60">
+              <div data-hero="eyebrow" style={heroIntro(0, 0.45, 18)} className="landing-hero-in flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.24em] text-white/60">
                 <span className="h-px w-8 bg-primary" />
                 Movie and TV recommendations
               </div>
 
               <h1 data-hero="headline" className="max-w-4xl text-[clamp(2.9rem,11vw,8.4rem)] lg:text-[clamp(4.5rem,7.4vw,8.4rem)] font-black leading-[0.79] tracking-[-0.072em]">
-                <span className="block">Stop scrolling.</span>
-                <span className="mt-[0.12em] block pb-[0.08em] text-primary drop-shadow-[0_16px_36px_hsl(var(--primary)/0.16)]">Start watching.</span>
+                <span style={heroIntro(0.25, 0.7, 48)} className="landing-hero-in block">Stop scrolling.</span>
+                <span style={heroIntro(0.36, 0.7, 48)} className="landing-hero-in mt-[0.12em] block pb-[0.08em] text-primary drop-shadow-[0_16px_36px_hsl(var(--primary)/0.16)]">Start watching.</span>
               </h1>
 
-              <p data-hero="copy" className="max-w-xl text-pretty text-base leading-7 text-white/62 sm:text-lg sm:leading-8">
+              <p data-hero="copy" style={heroIntro(0.68, 0.55, 24)} className="landing-hero-in max-w-xl text-pretty text-base leading-7 text-white/62 sm:text-lg sm:leading-8">
                 MovieReckon recommends movies and series from the languages and genres you pick, then keeps learning from what you watch, like and skip.
               </p>
 
-              <div data-hero="actions" className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+              <div data-hero="actions" style={heroIntro(0.93, 0.5, 20)} className="landing-hero-in flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
                 <Button asChild size="lg" className="group h-13 rounded-full px-6 shadow-[0_15px_45px_hsl(var(--primary)/0.3)] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[0_20px_55px_hsl(var(--primary)/0.4)]">
                   <Link to={destination}>
                     {primaryLabel}
@@ -339,7 +368,7 @@ export default function Landing() {
               </div>
             </div>
 
-            <div data-hero="showcase" className="relative mx-auto w-full max-w-2xl overflow-x-clip py-2 lg:overflow-visible">
+            <div data-hero="showcase" style={heroIntro(0.91, 0.8, 46, 0.97)} className="landing-hero-in relative mx-auto w-full max-w-2xl overflow-x-clip py-2 lg:overflow-visible">
               <div aria-hidden="true" className="absolute left-1/2 top-[38%] h-2/3 w-3/4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/12 blur-3xl" />
               <PosterShowcase slides={heroPosters} label="Trending movies and series" className="landing-showcase" />
             </div>
