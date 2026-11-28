@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Play, Info, Star, Pause, ChevronLeft, ChevronRight } from "lucide-react";
+import { Play, Info, Star } from "lucide-react";
 import { Movie, getBackdropUrl, getLanguageLabel } from "@/shared/lib/tmdb";
 import { Button } from "@/frontend/components/ui/button";
 import MediaImage, { preloadMediaImage } from "@/frontend/components/MediaImage";
@@ -16,21 +16,17 @@ interface HeroBannerProps {
   /** Swipe/arrow navigation that keeps autoplay running. Falls back to onDotClick. */
   onStep?: (index: number) => void;
   onBackdropReady?: () => void;
-  isPlaying?: boolean;
-  onTogglePlayback?: () => void;
   onInteractionChange?: (active: boolean) => void;
-  slideDuration?: number;
   /** Slides reachable next (autoplay/arrows); their backdrops are fetched ahead of time. */
   neighborMovies?: Array<Movie | undefined>;
 }
 
 const SWIPE_THRESHOLD = 48;
 
-export default function HeroBanner({ movie, isLoading, currentIndex, totalSlides, onDotClick, onStep, onBackdropReady, isPlaying = true, onTogglePlayback, onInteractionChange, slideDuration = 8000, neighborMovies }: HeroBannerProps) {
+export default function HeroBanner({ movie, isLoading, currentIndex, totalSlides, onDotClick, onStep, onBackdropReady, onInteractionChange, neighborMovies }: HeroBannerProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const reduceMotion = useReducedMotion();
-  const [interacting, setInteracting] = useState(false);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const neighborBackdrops = (neighborMovies ?? [])
     .filter(neighbor => neighbor?.backdrop_path && neighbor.id !== movie?.id)
@@ -47,8 +43,7 @@ export default function HeroBanner({ movie, isLoading, currentIndex, totalSlides
   const from = `${location.pathname}${location.search}${location.hash}`;
   if (isLoading || !movie) return <div className="streaming-hero hero-skeleton" aria-label="Loading featured movies" aria-busy="true" />;
 
-  const running = isPlaying && !interacting;
-  const setInteraction = (active: boolean) => { setInteracting(active); onInteractionChange?.(active); };
+  const setInteraction = (active: boolean) => { onInteractionChange?.(active); };
   const step = (delta: number) => {
     if (totalSlides < 2) return;
     (onStep || onDotClick)((currentIndex + delta + totalSlides) % totalSlides);
@@ -103,21 +98,6 @@ export default function HeroBanner({ movie, isLoading, currentIndex, totalSlides
           </motion.div>
         </AnimatePresence>
       </div>
-      {totalSlides > 1 && <div className="hero-pagination">
-        <button type="button" onClick={() => step(-1)} aria-label="Previous featured movie" className="hero-control hidden md:flex"><ChevronLeft className="size-4" /></button>
-        <div className="flex items-center" aria-label="Choose featured movie">
-          {Array.from({ length: totalSlides }, (_, index) => {
-            const active = index === currentIndex;
-            return <button key={index} type="button" onClick={() => onDotClick(index)} aria-label={`Go to slide ${index + 1}`} aria-pressed={active} className="group flex h-11 min-w-6 items-center justify-center px-1">
-              <span className={cn("hero-dot", active && "hero-dot-active")}>
-                {active && isPlaying && !reduceMotion && <span key={`${currentIndex}-${running}`} className="hero-dot-progress" style={{ animationDuration: `${slideDuration}ms`, animationPlayState: running ? "running" : "paused" }} />}
-              </span>
-            </button>;
-          })}
-        </div>
-        <button type="button" onClick={() => step(1)} aria-label="Next featured movie" className="hero-control hidden md:flex"><ChevronRight className="size-4" /></button>
-        {onTogglePlayback && <button type="button" onClick={onTogglePlayback} aria-label={isPlaying ? "Pause featured movies" : "Play featured movies"} className="hero-control ml-1">{isPlaying ? <Pause className="size-4" /> : <Play className="size-4" />}</button>}
-      </div>}
     </section>
   );
 }

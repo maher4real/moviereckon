@@ -556,8 +556,6 @@ export default function Home() {
             onStep={setHeroIndex}
             onBackdropReady={handleHeroBackdropReady}
             neighborMovies={neighborHeroMovies}
-            isPlaying={isHeroPlaying && !reduceHomeMotion}
-            onTogglePlayback={reduceHomeMotion ? undefined : () => setIsHeroPlaying(playing => !playing)}
             onInteractionChange={setIsHeroInteracting}
           />
 
