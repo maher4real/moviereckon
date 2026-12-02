@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { hubFileUrl, isNexDriveOrigin, isFastDlUrl, isNexDriveUrl, isGreenMotorsUrl, isResolvableDownload } from "@/shared/lib/watchSources";
 import type { ResolvedDownload, WatchSourceLink } from "@/shared/types/watchSources";
 import { decodeGreenMotorsDestination, parseGreenMotorsMirrors } from "./greenMotors";
-import { fetchSourceDocument } from "./http";
+import { fetchSourceDocument, SourceHttpError } from "./http";
 import { normalizeSourceTitle, publicLink } from "./parser";
 
 /** Only storage hosts observed in the supported providers' file buttons may be probed. */
@@ -79,17 +79,23 @@ function expiry(url: URL): string | null {
 }
 
 async function checkFile(url: URL, link: WatchSourceLink, title: string, signal: AbortSignal, request: typeof fetch): Promise<ResolvedDownload | null> {
-  // Signed S3 links authorize GET rather than HEAD. Request one byte and cancel
-  // immediately; the full movie/episode is never buffered or proxied by this API.
-  const signed = url.searchParams.has("X-Amz-Signature");
-  let response = await request(url.href, { method: signed ? "GET" : "HEAD", redirect: "manual", cache: "no-store",
-    signal, headers: signed ? { Range: "bytes=0-0" } : {} });
-  await response.body?.cancel();
-  if (!signed && [405, 501].includes(response.status)) {
-    response = await request(url.href, { method: "GET", redirect: "manual", cache: "no-store", signal, headers: { Range: "bytes=0-0" } });
+  // Confirm a transfer starts. Limit the range and cancel even if the server
+  // ignores it and starts sending the full file.
+  const response = await request(url.href, { method: "GET", redirect: "manual", cache: "no-store",
+    signal, headers: { Range: "bytes=0-0" } });
+  if (![200, 206].includes(response.status)) {
     await response.body?.cancel();
+    if (response.status === 429) throw new SourceHttpError(429);
+    return null;
   }
-  if (![200, 206].includes(response.status)) return null;
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  try {
+    const { done, value } = await reader.read();
+    if (done || !value?.byteLength) return null;
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
   let filename = responseFilename(response);
   if (!filename && !response.headers.has("content-disposition")) {
     try { filename = decodeURIComponent(url.pathname.split("/").pop() || ""); } catch { return null; }

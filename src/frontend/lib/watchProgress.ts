@@ -5,6 +5,8 @@
  */
 const PROGRESS_PREFIX = "mr:watch-progress:";
 const PREFS_KEY = "mr:player-prefs";
+const SERVER_RESULTS_KEY = "mr:playback-results";
+const SERVER_RESULTS_TTL = 24 * 60 * 60_000;
 const MAX_ENTRIES = 200;
 /** Too early to be worth resuming, or close enough to the end to count as watched. */
 const MIN_RESUME_S = 30;
@@ -65,6 +67,32 @@ export function playerPrefs(): PlayerPrefs {
 }
 
 export function savePlayerPrefs(prefs: PlayerPrefs) { write(PREFS_KEY, prefs); }
+
+type ServerResult = { starts: number; failures: number; updatedAt: number };
+
+function recentServerResults() {
+  const cutoff = Date.now() - SERVER_RESULTS_TTL;
+  return Object.entries(read<Record<string, ServerResult>>(SERVER_RESULTS_KEY) ?? {})
+    .filter(([, result]) => result && result.updatedAt > cutoff && Number.isFinite(result.starts) && Number.isFinite(result.failures));
+}
+
+/** Prefer hosts that have played successfully on this browser. Unknown hosts start neutral. */
+export function playbackServerScores() {
+  return new Map(recentServerResults().map(([host, { starts, failures }]) => [host, (starts + 1) / (starts + failures + 2)]));
+}
+
+export function recordPlaybackResult(host: string | undefined, started: boolean) {
+  if (!host) return;
+  const results = new Map(recentServerResults());
+  const previous = results.get(host);
+  results.delete(host);
+  results.set(host, {
+    starts: Math.min(20, (previous?.starts ?? 0) + Number(started)),
+    failures: Math.min(20, (previous?.failures ?? 0) + Number(!started)),
+    updatedAt: Date.now(),
+  });
+  write(SERVER_RESULTS_KEY, Object.fromEntries([...results].slice(-40)));
+}
 
 export function formatClock(seconds: number) {
   const total = Math.max(0, Math.floor(seconds));

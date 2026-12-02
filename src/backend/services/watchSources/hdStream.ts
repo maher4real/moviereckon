@@ -5,6 +5,8 @@ import { publicLink } from "./parser";
 // Only the CDN families published by this adapter may be probed by the server.
 const CDN_HOST = /^[a-z0-9]+\.(?:acek-cdn\.com|mediaveltrino\.online)$/;
 const MAX_PLAYLIST_BYTES = 1024 * 1024;
+const SEGMENT_PROBE_BYTES = 256 * 1024;
+const SEGMENT_PROBE_TIMEOUT_MS = 7_000;
 
 async function readBytes(response: Response, maximum: number, prefix = false): Promise<Uint8Array> {
   const reader = response.body?.getReader();
@@ -85,28 +87,35 @@ export async function resolveHdStreamMedia(candidates: DirectMediaSource[], requ
     const master = publicLink(candidate.url, "https://hdstream4u.com");
     if (!master || !CDN_HOST.test(master.hostname) || master.protocol !== "https:" || master.hash) return [];
     const choices = variants(await playlist(master, 48 * 1024), master);
-    const sources: DirectMediaSource[] = [];
-    for (const choice of choices) {
+    // A slow higher quality should not use up the lower quality's probe time.
+    const qualities = await Promise.allSettled(choices.map(async (choice): Promise<DirectMediaSource | null> => {
       try {
         const media = mediaPlaylist(await playlist(choice.url, MAX_PLAYLIST_BYTES), choice.url);
-        if (!media) continue;
-        const response = await request(media.first.href, { redirect: "manual", cache: "no-store", signal,
-          headers: { Range: "bytes=0-1023" }, referrerPolicy: "no-referrer" });
+        if (!media) return null;
+        const segmentSignal = AbortSignal.any([signal, AbortSignal.timeout(SEGMENT_PROBE_TIMEOUT_MS)]);
+        const response = await request(media.first.href, { redirect: "manual", cache: "no-store", signal: segmentSignal,
+          headers: { Range: `bytes=0-${SEGMENT_PROBE_BYTES - 1}` }, referrerPolicy: "no-referrer" });
+        const range = response.headers.get("content-range")?.match(/^bytes 0-(\d+)\/(\d+|\*)$/i);
+        const total = range ? Number(range[2]) : Number(response.headers.get("content-length") ?? NaN);
+        const required = Number.isSafeInteger(total) && total > 0 ? Math.min(total, SEGMENT_PROBE_BYTES) : SEGMENT_PROBE_BYTES;
         if (![200, 206].includes(response.status) || (response.url && response.url !== media.first.href) ||
+            (response.status === 206 && (!range || Number(range[1]) + 1 !== required)) ||
             response.headers.get("access-control-allow-origin") !== "*") {
           await response.body?.cancel();
-          continue;
+          return null;
         }
-        const bytes = await readBytes(response, 1024, true);
-        let transportStream = false;
+        const bytes = await readBytes(response, required, true);
+        if (bytes.length < required) return null;
         for (let offset = 0; offset <= Math.min(940, bytes.length - 377); offset++) {
-          if (bytes[offset] === 0x47 && bytes[offset + 188] === 0x47 && bytes[offset + 376] === 0x47) { transportStream = true; break; }
+          if (bytes[offset] === 0x47 && bytes[offset + 188] === 0x47 && bytes[offset + 376] === 0x47) {
+            return { url: choice.url.href, format: "hls", label: choice.label,
+              referrerPolicy: "no-referrer", hlsPlaylist: media.text, nativePlayback: true };
+          }
         }
-        if (transportStream) sources.push({ url: choice.url.href, format: "hls", label: choice.label,
-          referrerPolicy: "no-referrer", hlsPlaylist: media.text, nativePlayback: true });
       } catch { /* Preserve independently working qualities. */ }
-    }
-    return sources;
+      return null;
+    }));
+    return qualities.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
   }));
   const sources = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
   return sources.filter((source, index) => sources.findIndex((other) => other.url === source.url) === index);

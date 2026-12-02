@@ -14,7 +14,8 @@ export function WatchSourceOptions({ links, context, identity }: { links: WatchS
     {working.isChecking && <LoadingIndicator label="Making sure the links work…" />}
     {working.isError && <p role="status" className="text-sm text-muted-foreground">Couldn’t check every link. Give it another go.</p>}
     {!working.isChecking && working.confirmed.length === 0 && <p className="text-sm text-muted-foreground">No links just yet. Try again soon.</p>}
-    <div className="space-y-3">{working.confirmed.map(({ link, check }) => <div key={`${link.id}:${check.checkedAt}`}>
+    <div className="space-y-3">{working.confirmed.map(({ link, check }, index) => <div key={`${link.id}:${check.checkedAt}`}>
+      <p className="mb-2 text-xs font-medium text-muted-foreground">Server {index + 1}</p>
       {(link.scope === "movie" || link.scope === "episode") && (directMediaFormat(link.url) || isResolvablePlayer(link)) &&
         <WatchLinkButton link={link} context={context} watchUrl={check.watchUrl} />}
       {identity && check.downloads.length > 0 && (isResolvableDownload(link) ? <ResolveDownloadButton link={link} identity={identity}

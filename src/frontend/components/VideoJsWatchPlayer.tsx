@@ -32,13 +32,14 @@ function enterFullscreen(frame: HTMLElement | null, element: HTMLVideoElement | 
   } catch { /* Fullscreen is optional; playback continues inline. */ }
 }
 
-export default function VideoJsWatchPlayer({ title, sources, positionRef, onFailure, onProgress, onPrefsChange, onEnded, tv = isTvBrowser() }: {
+export default function VideoJsWatchPlayer({ title, sources, positionRef, onFailure, onProgress, onPlaybackStart, onPrefsChange, onEnded, tv = isTvBrowser() }: {
   title: string;
   sources: DirectMediaSource[];
   positionRef: RefObject<PlaybackPosition | null>;
   onFailure: (url: string) => void;
   /** Called every few seconds while playing, and on pause. */
   onProgress?: (time: number, duration: number) => void;
+  onPlaybackStart?: () => void;
   onPrefsChange?: (prefs: { volume: number; muted: boolean; rate: number }) => void;
   onEnded?: () => void;
   /** Remote-control layout: longer start-up allowance, on-screen transport buttons, arrow keys move focus. */
@@ -68,6 +69,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   const [needsPress, setNeedsPress] = useState(false);
   const [paused, setPaused] = useState(true);
   const lastReport = useRef(0);
+  const playbackProbe = useRef<{ url: string; start: number; reported: boolean } | null>(null);
   const reportFailure = useRef(onFailure);
   useEffect(() => { reportFailure.current = onFailure; });
   useEffect(() => {
@@ -148,7 +150,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
       }
       // On a remote, up/down must move focus between the player and the
       // buttons around it, not change the volume (the TV has its own).
-      if (tv && (event.key === "ArrowUp" || event.key === "ArrowDown")) event.stopPropagation();
+      if (tv && (onFrame || event.target === element) && (event.key === "ArrowUp" || event.key === "ArrowDown")) event.stopPropagation();
     };
     target.addEventListener("keydown", onKey, true);
     // requestPlay and seekBy only touch refs and state setters, so the first render's copies stay valid.
@@ -159,7 +161,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   function rememberPosition() {
     const element = video.current;
     if (!element) return;
-    const time = element.currentTime || positionRef.current?.time || 0;
+    const time = loaded.current && Number.isFinite(element.currentTime) ? element.currentTime : positionRef.current?.time ?? 0;
     positionRef.current = { time, paused: !wantsPlayback.current,
       muted: element.muted, volume: element.volume, rate: element.playbackRate };
   }
@@ -181,7 +183,11 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     onError: failed,
     onPlay: () => { wantsPlayback.current = true; setPaused(false); setNeedsPress(false); watchForStall(); },
     onWaiting: watchForStall,
-    onPlaying: clearStall,
+    onPlaying: () => {
+      clearStall();
+      const element = video.current;
+      if (element && playbackProbe.current?.url !== src && src) playbackProbe.current = { url: src, start: element.currentTime, reported: false };
+    },
     onPause: () => {
       wantsPlayback.current = false; setPaused(true); clearStall();
       const element = video.current;
@@ -190,7 +196,14 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     onEnded: () => { clearStall(); wantsPlayback.current = false; setPaused(true); onEnded?.(); },
     onTimeUpdate: () => {
       const element = video.current;
-      if (!element || !onProgress || Date.now() - lastReport.current < 5_000) return;
+      if (!element) return;
+      const probe = playbackProbe.current;
+      if (probe && probe.url === src && !probe.reported && !element.paused && !element.seeking &&
+          element.videoWidth > 0 && element.currentTime > probe.start + 0.2) {
+        probe.reported = true;
+        onPlaybackStart?.();
+      }
+      if (!onProgress || Date.now() - lastReport.current < 5_000) return;
       lastReport.current = Date.now();
       onProgress(element.currentTime, element.duration);
     },
@@ -216,50 +229,47 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     },
   };
   const captions = source.captions?.map((track) => <track key={track.url} src={track.url} kind="subtitles" srcLang={track.language} label={track.label} />);
-  const transport = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-foreground/[0.08] px-4 text-sm font-semibold text-foreground transition-colors hover:bg-primary/15 " + focusRing;
+  const transport = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-white/25 px-3 text-sm font-semibold transition-colors " + focusRing;
   return <div ref={root} className="space-y-2">
     <div ref={frame} tabIndex={0} role="group" aria-label={`${title} player`} data-tv={tv || undefined}
       className={"relative overflow-hidden rounded-lg bg-black outline-none " + focusRing + " data-[tv]:focus:ring-2 data-[tv]:focus:ring-ring data-[tv]:focus:ring-offset-2 data-[tv]:focus:ring-offset-background"}>
-      {src && <VideoPlayer title={title}>
-        <VideoSkin className="aspect-video w-full overflow-hidden rounded-lg bg-black" style={{ "--media-controls-before-start": "visible" } as CSSProperties}>
-          {source.format === "hls" ?
+      <VideoPlayer title={title}>
+        <VideoSkin className="relative aspect-video w-full overflow-hidden rounded-lg bg-black" style={{ "--media-controls-before-start": "visible" } as CSSProperties}>
+          {src && (source.format === "hls" ?
             <HlsJsVideo key={src} {...props} source={{ src, type: "application/vnd.apple.mpegurl" }}>{captions}</HlsJsVideo> :
-            <Video key={src} {...props} src={src}>{captions}</Video>}
+            <Video key={src} {...props} src={src}>{captions}</Video>)}
+          {sources.length > 1 && <select aria-label="Video quality" value={choice}
+            className={"absolute left-3 top-12 z-10 min-h-9 max-w-[85%] cursor-pointer rounded-md border border-white/25 bg-black/80 px-2 text-sm text-white " + focusRing}
+            onChange={(event) => {
+              rememberPosition();
+              clearStall();
+              setChoice(Number(event.target.value));
+            }}>
+            {sources.map((item, index) => <option key={item.url} value={index}>{sourceLabel(item, index)}</option>)}
+          </select>}
+          {tv && <div role="toolbar" aria-label="Playback controls" className="pointer-events-none absolute inset-x-2 bottom-14 z-10 flex flex-wrap justify-center gap-1.5 [&>button]:pointer-events-auto">
+            <button type="button" className={transport + " bg-black/80 text-white hover:bg-black"} onClick={() => seekBy(-REMOTE_SEEK_SECONDS)} aria-label={`Back ${REMOTE_SEEK_SECONDS} seconds`}>
+              <RotateCcw className="h-5 w-5" aria-hidden="true" />{REMOTE_SEEK_SECONDS}s</button>
+            <button type="button" className={transport + " bg-primary text-primary-foreground hover:bg-primary/90"}
+              onClick={() => { if (video.current?.paused) requestPlay(); else video.current?.pause(); }}>
+              {paused ? <Play className="h-5 w-5 fill-current" aria-hidden="true" /> : <Pause className="h-5 w-5 fill-current" aria-hidden="true" />}{paused ? "Play" : "Pause"}</button>
+            <button type="button" className={transport + " bg-black/80 text-white hover:bg-black"} onClick={() => seekBy(REMOTE_SEEK_SECONDS)} aria-label={`Forward ${REMOTE_SEEK_SECONDS} seconds`}>
+              <RotateCw className="h-5 w-5" aria-hidden="true" />{REMOTE_SEEK_SECONDS}s</button>
+            <button type="button" className={transport + " bg-black/80 text-white hover:bg-black"} onClick={() => enterFullscreen(frame.current, video.current)}>
+              <Maximize className="h-5 w-5" aria-hidden="true" />Full screen</button>
+          </div>}
         </VideoSkin>
-      </VideoPlayer>}
-      {needsPress && <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/60">
+      </VideoPlayer>
+      {needsPress && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
         <button type="button" autoFocus onClick={() => { setNeedsPress(false); requestPlay(); }}
           className={"inline-flex min-h-14 items-center gap-3 rounded-full bg-primary px-8 text-lg font-semibold text-primary-foreground shadow-lg shadow-primary/30 hover:bg-primary/90 " + focusRing}>
           <Play className="h-6 w-6 fill-current" aria-hidden="true" />{tv ? "Press OK to play" : "Play"}
         </button>
       </div>}
     </div>
-    {tv && <div role="toolbar" aria-label="Playback controls" className="flex flex-wrap items-center gap-2">
-      <button type="button" className={transport} onClick={() => seekBy(-REMOTE_SEEK_SECONDS)} aria-label={`Back ${REMOTE_SEEK_SECONDS} seconds`}>
-        <RotateCcw className="h-5 w-5" aria-hidden="true" />{REMOTE_SEEK_SECONDS}s</button>
-      <button type="button" className={transport.replace("bg-foreground/[0.08] ", "bg-primary text-primary-foreground hover:bg-primary/90 ")}
-        onClick={() => { if (video.current?.paused) requestPlay(); else video.current?.pause(); }}>
-        {paused ? <Play className="h-5 w-5 fill-current" aria-hidden="true" /> : <Pause className="h-5 w-5 fill-current" aria-hidden="true" />}{paused ? "Play" : "Pause"}</button>
-      <button type="button" className={transport} onClick={() => seekBy(REMOTE_SEEK_SECONDS)} aria-label={`Forward ${REMOTE_SEEK_SECONDS} seconds`}>
-        <RotateCw className="h-5 w-5" aria-hidden="true" />{REMOTE_SEEK_SECONDS}s</button>
-      <button type="button" className={transport} onClick={() => enterFullscreen(frame.current, video.current)}>
-        <Maximize className="h-5 w-5" aria-hidden="true" />Full screen</button>
-    </div>}
     {slow && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-foreground/[0.05] px-3 py-2 text-xs text-muted-foreground">
       This stream is slow to start.
       <button type="button" className={"min-h-9 rounded font-semibold text-primary underline-offset-2 hover:underline " + focusRing} onClick={() => { setSlow(false); failed(); }}>Try another source</button>
-    </div>}
-    {sources.length > 1 && <div role="radiogroup" aria-label="Video source" className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-xs font-medium text-muted-foreground">Source</span>
-      {sources.map((item, index) => <button key={index} type="button" role="radio" aria-checked={index === choice} title={item.label}
-        className={"min-h-9 rounded-md px-3 text-xs font-semibold tabular-nums transition-colors " + focusRing + " " +
-          (index === choice ? "bg-primary text-primary-foreground" : "bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/10")}
-        onClick={() => {
-          if (index === choice) return;
-          rememberPosition();
-          clearStall();
-          setChoice(index);
-        }}>{sourceLabel(item, index)}</button>)}
     </div>}
   </div>;
 }

@@ -68,6 +68,8 @@ describe("watch source popup", () => {
     expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
 
     const watchLink = await screen.findByRole("link", { name: /Watch Example/ });
+    expect(watchLink.closest("li")).toHaveTextContent("Server 1");
+    expect(watchLink.closest("li")).not.toHaveTextContent(/HDStream|hdstream4u\.com/);
     expect(watchLink).toHaveAttribute("href", link.url);
     expect(watchLink).toHaveAttribute("target", "_blank");
     // The card leads with quality; provider names and hosts stay out of the copy.
@@ -119,10 +121,10 @@ describe("watch source popup", () => {
 
   it("starts the best verified stream from Play best without opening the Watch tab first", async () => {
     mocks.read.mockResolvedValue(populated);
-    mocks.check.mockResolvedValue([{ linkId: link.id, url: link.url, available: true, playable: true,
-      checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] }]);
     const url = "https://media.example/best.m3u8";
-    mocks.resolve.mockResolvedValue([{ url, format: "hls", label: "1080p" }]);
+    mocks.check.mockResolvedValue([{ linkId: link.id, url: link.url, available: true, playable: true,
+      playbackSources: [{ url, format: "hls", label: "1080p" }],
+      checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] }]);
     render(view(430));
     await open();
     showTab(/Download/);
@@ -130,6 +132,7 @@ describe("watch source popup", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Play best: 1080p/ }));
     expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByTestId("videojs-player")).toHaveTextContent(url);
+    expect(mocks.resolve).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /Play best/ })).not.toBeInTheDocument();
   });
 
@@ -232,7 +235,8 @@ describe("watch source popup", () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
       seasonGuide={[{ season_number: 0, episode_count: 1 }, { season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
-    expect(await screen.findByRole("link", { name: "Open vidrock.net in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/1");
+    expect(await screen.findByRole("link", { name: "Open Server 1 in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/1");
+    expect(screen.queryByText("vidrock.net")).not.toBeInTheDocument();
   });
 
   it("opens Watch on the requested episode and lists episodes before any files are found", async () => {
@@ -246,9 +250,9 @@ describe("watch source popup", () => {
     await waitFor(() => expect(mocks.search).toHaveBeenLastCalledWith(
       { contentId: 42009, contentType: "tv", season: 1, episode: 3 }, expect.any(Function), expect.any(AbortSignal), false,
     ));
-    expect(screen.getByRole("link", { name: "Open vidrock.net in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/3");
+    expect(screen.getByRole("link", { name: "Open Server 1 in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/3");
     showTab(/Download/);
-    expect(screen.queryByRole("link", { name: /vidrock/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Server 1 in a new tab" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Check external download options"));
     expect(screen.getByRole("link", { name: /Open download page/ })).toHaveAttribute("href", "https://rivestream.pro/download?type=tv&id=42009&season=1&episode=3");
     expect(screen.getByRole("link", { name: /conversion options/ })).toHaveAttribute("href", "https://vidvault.to/tv/42009/1/3");

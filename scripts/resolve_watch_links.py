@@ -252,13 +252,10 @@ class Network:
         raise ValueError("Provider sent too many redirects")
 
     def probe(self, url):
-        signed = "X-Amz-Signature" in parse_qs(urlsplit(url).query)
-        with self.open(url, method="GET" if signed else "HEAD", headers={"Range": "bytes=0-0"} if signed else {}) as response:
-            # Some storage servers disable HEAD even when GET works.
-            if signed or response.status not in (405, 501):
-                return response.status, response.headers
         with self.open(url, method="GET", headers={"Range": "bytes=0-0"}) as response:
-            # Read headers only, then close; never consume the media body.
+            # Confirm a transfer starts, then close even if the server ignored Range.
+            if response.status in (200, 206) and not response.read(1):
+                return 0, response.headers
             return response.status, response.headers
 
 

@@ -8,7 +8,7 @@ const link = parseSourcePage(`<h1>The Trap (Season 1)</h1><h2>DOWNLOAD LINKS</h2
 const file = "https://pub-0123456789abcdef0123456789abcdef.r2.dev/episode-file";
 const signed = "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/hub/file?X-Amz-Signature=fixture";
 const filename = "The.Trap.S01E01.720p.WEB-DL.Hindi-English.x264.mkv";
-const response = (name = filename, type = "application/octet-stream", status = 200) => new Response(null, { status,
+const response = (name = filename, type = "application/octet-stream", status = 200) => new Response("x", { status,
   headers: { "content-type": type, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, "content-length": "540426006" } });
 const cdnHtml = (url = file) => `<script>const ad = 'https://ads.example/tracker'; const redirect = 'https://inventoryidea.com/?r=${
   Buffer.from(`https://hubcdn.club/dl/?link=${encodeURIComponent(url)}`).toString("base64")
@@ -81,15 +81,17 @@ describe("final file resolution through published provider pages", () => {
     expect(files).toMatchObject([{ url: file, filename, sizeBytes: 540426006, contentType: "application/octet-stream" }]);
     expect(fetchDocument).toHaveBeenCalledOnce();
     expect(fetchDocument).toHaveBeenCalledWith("https://hubcdn.wiki/file/episode1", "https://hubcdn.wiki", {}, { signal: expect.any(AbortSignal) });
-    expect(request).toHaveBeenCalledWith(file, expect.objectContaining({ method: "HEAD", redirect: "manual" }));
+    expect(request).toHaveBeenCalledWith(file, expect.objectContaining({ method: "GET", headers: { Range: "bytes=0-0" }, redirect: "manual" }));
   });
-  it("retries unsupported HEAD with a bounded GET and accepts a matching filename in the URL when disposition is absent", async () => {
+  it("checks the first byte and accepts a matching filename from the URL when disposition is absent", async () => {
     const url = `${file}/${filename.replaceAll(".", "_").replace(/_mkv$/, ".mkv")}`;
     const fetchDocument = vi.fn().mockResolvedValue({ html: cdnHtml(url) });
-    const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 405 }))
-      .mockResolvedValueOnce(new Response(null, { status: 206, headers: { "content-type": "video/x-matroska", "content-range": "bytes 0-0/1000" } }));
+    const headers = { "content-type": "video/x-matroska", "content-range": "bytes 0-0/1000" };
+    const request = vi.fn().mockResolvedValueOnce(new Response("x", { status: 206, headers }))
+      .mockResolvedValueOnce(new Response(null, { status: 206, headers }));
     expect(await resolveSourceDownloads(link, "The Trap", { fetchDocument, request })).toMatchObject([{ url, sizeBytes: 1000 }]);
-    expect(request.mock.calls[1][1]).toMatchObject({ method: "GET", headers: { Range: "bytes=0-0" }, redirect: "manual" });
+    expect(await resolveSourceDownloads(link, "The Trap", { fetchDocument, request })).toEqual([]);
+    expect(request.mock.calls[0][1]).toMatchObject({ method: "GET", headers: { Range: "bytes=0-0" }, redirect: "manual" });
   });
   it("resolves a saved HubCloud button without requiring a HubDrive wrapper", async () => {
     const cloud = { ...link, url: "https://hubcloud.ist/drive/abc" };
@@ -140,8 +142,9 @@ describe("final file resolution through published provider pages", () => {
       ["https://gamerxyt.com/hubcloud.php?host=hubcloud&id=abc123&token=fixture", `<a id="s3" href="${signed}">Download</a><a href="https://ads.example/another">Download</a>`],
     ]);
     const fetchDocument = vi.fn(async (url: string) => ({ html: pages.get(url) || "", etag: null, lastModified: null }));
-    const body = new Response("x", { status: 206, headers: { "content-type": "video/x-matroska", "content-range": "bytes 0-0/540426006", "content-disposition": `attachment; filename="${filename}"` } });
-    const cancel = vi.spyOn(body.body!, "cancel");
+    const cancel = vi.fn();
+    const body = new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1])); }, cancel }),
+      { status: 206, headers: { "content-type": "video/x-matroska", "content-range": "bytes 0-0/540426006", "content-disposition": `attachment; filename="${filename}"` } });
     const request = vi.fn().mockResolvedValue(body);
     expect(await resolveSourceDownloads(drive, "The Trap", { fetchDocument, request })).toMatchObject([{ url: signed, filename, sizeBytes: 540426006 }]);
     expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual([...pages.keys()]);

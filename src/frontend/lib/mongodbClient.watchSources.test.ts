@@ -77,4 +77,19 @@ describe("streaming source search", () => {
     await expect(checkWatchLinks({ contentId: 42, contentType: "movie" }, ["a"], undefined, false, (item) => seen.push(item.linkId))).rejects.toThrow("incomplete");
     expect(seen).toEqual(["a"]);
   });
+
+  it("checks links and forwards cancellation on browsers with only AbortController", async () => {
+    const any = vi.spyOn(AbortSignal, "any").mockImplementation(() => { throw new Error("Unsupported"); });
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => { throw new Error("Unsupported"); });
+    const controller = new AbortController();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, options) => {
+      controller.abort();
+      expect(options?.signal?.aborted).toBe(true);
+      throw new DOMException("Request aborted", "AbortError");
+    });
+    await expect(checkWatchLinks(identity, ["a"], controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(any).not.toHaveBeenCalled();
+    expect(timeout).not.toHaveBeenCalled();
+  });
 });

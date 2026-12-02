@@ -30,7 +30,9 @@ describe("final download link action", () => {
     expect(download).toHaveAttribute("href", file.url);
     expect(download).toHaveAttribute("referrerpolicy", "no-referrer");
     expect(download).toHaveAttribute("rel", "noopener noreferrer");
-    expect(download).toHaveTextContent("MKV · 720p · 515.4 MiB");
+    expect(download).toHaveTextContent(/^Download$/);
+    expect(screen.getByText("MKV").closest("li")).toBeInTheDocument();
+    expect(screen.getByText("515.4 MiB").closest("li")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /hubcdn/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Get link/ }));
     expect(mocks.resolve).toHaveBeenCalledTimes(2);

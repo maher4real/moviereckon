@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ user: vi.fn(), origin: vi.fn(), ajax: vi.fn(), limit: vi.fn(), lookup: vi.fn(), resolve: vi.fn(), downloads: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), origin: vi.fn(), ajax: vi.fn(), limit: vi.fn(), lookup: vi.fn(), resolve: vi.fn(), downloads: vi.fn(), direct: vi.fn() }));
 vi.mock("@/backend/api/lib/auth", () => ({ getUserFromRequest: mocks.user }));
 vi.mock("@/backend/api/lib/cors", () => ({ hasAjaxHeader: mocks.ajax, isTrustedRequestOrigin: mocks.origin }));
 vi.mock("@/backend/api/lib/rate-limit", () => ({ consumeRateLimit: mocks.limit }));
 vi.mock("./store", () => ({ lookupContentSources: mocks.lookup }));
 vi.mock("./resolve", () => ({ resolveWatchMedia: mocks.resolve }));
 vi.mock("./downloadResolver", () => ({ resolveContentDownloads: mocks.downloads }));
+vi.mock("./downloads", () => ({ verifyDirectDownload: mocks.direct }));
 import { POST } from "@/app/api/watch-sources/resolve/route";
 
 const input = { contentId: 42, contentType: "movie", linkId: "saved-link" };
@@ -38,6 +39,16 @@ describe("saved source resolution endpoint", () => {
     const response = await POST(request());
     expect(response.status).toBe(422);
     expect((await response.json()).error).toContain("No working file");
+  });
+  it("refreshes a saved direct file through the restricted storage verifier", async () => {
+    const link = { ...savedLink, url: "https://storage.example/Example.mp4", scope: "movie" };
+    mocks.lookup.mockResolvedValueOnce({ sources: [{ title: "Example", links: [link] }] });
+    const files = [{ url: link.url, filename: "Example.mp4", contentType: "video/mp4" }];
+    mocks.direct.mockResolvedValueOnce(files);
+    const response = await POST(request());
+    expect(await response.json()).toEqual({ sources: [], downloads: files });
+    expect(mocks.direct).toHaveBeenCalledWith(link, "Example");
+    expect(mocks.resolve).not.toHaveBeenCalled();
   });
   it("uses the selected title's stored link and returns uncached stream data", async () => {
     const response = await POST(request());

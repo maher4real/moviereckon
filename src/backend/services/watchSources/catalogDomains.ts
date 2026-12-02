@@ -23,6 +23,7 @@ const ORIGINS = {
   rogmovies: ["https://rogmovies.cyou", "https://rogmovies.im"],
   uhdmovies: ["https://uhdmovies.ceo", "https://uhdmovies.beauty", "https://uhdmovies.us.org"],
 } as const;
+const STALE_PRIMARY_ORIGINS = new Set(["https://new8.hdhub4u.cl", "https://bollyflix.co.za", "https://uhdmovies.us.org"]);
 
 export function catalogOriginAllowed(config: ImporterConfig, origin: string): boolean {
   if (config.provider === "moviesdrive") return moviesDriveDomainPolicy("catalog", config.baseUrl).allows(origin);
@@ -71,9 +72,10 @@ export function createCatalogFetcher(fetchDocument = fetchSourceDocument, store:
       const known = provider in ORIGINS ? ORIGINS[provider as keyof typeof ORIGINS] : [];
       const rotates = (known as readonly string[]).includes(config.baseUrl) || (provider === "hdhub" && /^https:\/\/new\d+\.hdhub4u\.cl$/.test(config.baseUrl));
       const saved = rotates ? await remembered(provider) : null;
-      // Last working domain first (this instance, then any instance), then the
-      // configured domain, then the known current ones.
-      const origins = [...new Set([active, saved && catalogOriginAllowed(config, saved) ? saved : null, config.baseUrl, ...(rotates ? known : [])]
+      // Keep the logical origin used by saved posts, but start with a working
+      // mirror when the configured legacy origin no longer responds.
+      const preferred = rotates && STALE_PRIMARY_ORIGINS.has(config.baseUrl) ? known[0] : null;
+      const origins = [...new Set([active, saved && catalogOriginAllowed(config, saved) ? saved : null, preferred, config.baseUrl, ...(rotates ? known : [])]
         .filter((origin): origin is string => !!origin))].slice(0, MAX_ORIGINS);
       const budget = AbortSignal.timeout(20_000);
       const signal = options.signal ? AbortSignal.any([budget, options.signal]) : budget;

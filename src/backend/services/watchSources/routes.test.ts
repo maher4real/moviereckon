@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), preview: vi.fn(), lookup: vi.fn(), skipped: vi.fn(), outcome: vi.fn() }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), preview: vi.fn(), lookup: vi.fn(), skipped: vi.fn(), outcome: vi.fn(), audit: vi.fn() }));
+vi.mock("./audit", () => ({ auditRecentWatchSources: mocks.audit }));
 vi.mock("./importer", () => ({ runSourceImport: mocks.run, previewSourcePages: mocks.preview }));
 vi.mock("./cacheStore", () => ({ skippedCatalogs: mocks.skipped, recordCatalogOutcome: mocks.outcome,
   catalogOrigin: async () => null, rememberCatalogOrigin: async () => undefined }));
@@ -21,6 +22,7 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ processed: 1 });
   mocks.preview.mockResolvedValue([{ parsed: { links: [] } }]);
   mocks.lookup.mockResolvedValue({ sources: [] });
+  mocks.audit.mockResolvedValue({ checked: 4, available: 2 });
   mocks.skipped.mockResolvedValue(new Set()); mocks.outcome.mockResolvedValue(undefined);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -37,6 +39,7 @@ describe("protected importer endpoints", () => {
     const response = await cron(new Request("https://app.example/api/import/watch-sources", { headers }));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect((await response.json()).mediaAudit).toEqual({ checked: 4, available: 2 });
     expect(mocks.run).toHaveBeenCalledWith({ urls: undefined }, expect.objectContaining({ concurrency: 3 }));
   });
 

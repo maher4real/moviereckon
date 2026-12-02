@@ -8,7 +8,7 @@ const segment = `${origin}/hls2/movie/seg-1-v1-a1.ts?token=fresh`;
 const candidate = { url: master, format: "hls" as const, label: "Stream 1" };
 const masterText = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1920x1080\nindex-v1-a1.m3u8?token=fresh\n";
 const mediaText = `#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.000,\n${segment}\n#EXT-X-ENDLIST\n`;
-const bytes = () => { const data = new Uint8Array(1024); data[0] = data[188] = data[376] = 0x47; return data; };
+const bytes = () => { const data = new Uint8Array(256 * 1024); data[0] = data[188] = data[376] = 0x47; return data; };
 const headers = { "content-type": "application/vnd.apple.mpegurl" };
 function provider(options: { master?: string; media?: string; segmentStatus?: number; cors?: string; data?: Uint8Array } = {}) {
   return vi.fn<typeof fetch>(async (input) => {
@@ -16,7 +16,7 @@ function provider(options: { master?: string; media?: string; segmentStatus?: nu
     if (url === master) return new Response(options.master ?? masterText, { headers });
     if (url === variant) return new Response(options.media ?? mediaText, { headers });
     if (url === segment) return new Response(new Uint8Array(options.data ?? bytes()).buffer, { status: options.segmentStatus ?? 206,
-      headers: { "access-control-allow-origin": options.cors ?? "*" } });
+      headers: { "access-control-allow-origin": options.cors ?? "*", "content-range": "bytes 0-262143/4000000" } });
     return new Response("Not found", { status: 404 });
   });
 }
@@ -29,7 +29,10 @@ describe("HDStream media verification", () => {
       { url: variant, label: "HDStream · 1080p", format: "hls", referrerPolicy: "no-referrer", hlsPlaylist: mediaText, nativePlayback: true },
     ]);
     expect(request).toHaveBeenCalledTimes(3);
-    expect(request.mock.calls[2]).toEqual([segment, expect.objectContaining({ headers: { Range: "bytes=0-1023" }, redirect: "manual", signal: expect.any(AbortSignal) })]);
+    expect(request.mock.calls[2]).toEqual([segment, expect.objectContaining({ headers: { Range: "bytes=0-262143" }, redirect: "manual", signal: expect.any(AbortSignal) })]);
+  });
+  it("rejects an incomplete segment even if it starts with valid MPEG-TS packets", async () => {
+    expect(await resolveHdStreamMedia([candidate], provider({ data: bytes().subarray(0, 1024) }))).toEqual([]);
   });
   it("drops a broken mirror while preserving the independently verified stream", async () => {
     const request = provider();

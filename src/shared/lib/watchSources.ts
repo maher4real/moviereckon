@@ -1,5 +1,7 @@
 import type { ContentWatchSources, WatchSourceLink } from "@/shared/types/watchSources";
 
+export const PLAYBACK_HANDOFF_TTL_MS = 2 * 60_000;
+
 function mediaUrl(value: string): URL | null {
   try {
     const url = new URL(value);

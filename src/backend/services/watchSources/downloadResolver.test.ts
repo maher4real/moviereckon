@@ -73,6 +73,12 @@ describe("Python resolver selection", () => {
     await expect(resolveContentDownloads(link, "The Trap")).rejects.toThrow("does not match");
     expect(mocks.fallback).not.toHaveBeenCalled();
   });
+  it("applies the same final-file checks to TypeScript results", async () => {
+    vi.stubEnv("WATCH_SOURCE_RESOLVER", "typescript");
+    mocks.fallback.mockResolvedValueOnce([{ ...file, filename: file.filename.replace("S01E01", "S01E02") }]);
+    await expect(resolveContentDownloads(link, "The Trap")).rejects.toThrow("does not match");
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
   it("uses an authenticated worker for configured deployments and does not spawn a local process", async () => {
     vi.stubEnv("VERCEL", "1"); vi.stubEnv("WATCH_SOURCE_PYTHON_URL", "https://worker.example/resolve");
     vi.stubEnv("WATCH_SOURCE_PYTHON_SECRET", "x".repeat(32));

@@ -19,7 +19,7 @@ function validate(raw: unknown, link: WatchSourceLink, title: string): ResolvedD
   if (downloads.some((file) => !finalStorageUrl(file.url) || !filenameMatchesSource(file.filename, link, title) ||
       (file.expiresAt && Date.parse(file.expiresAt) <= Date.now() + 30_000) ||
       !/^(?:video\/[a-z0-9.+-]+|application\/(?:octet-stream|zip|x-zip-compressed|x-rar-compressed|vnd\.rar|x-7z-compressed))$/.test(file.contentType))) {
-    throw new Error("The Python resolver returned a file that does not match this content");
+    throw new Error("The download resolver returned a file that does not match this content");
   }
   return downloads;
 }
@@ -83,7 +83,7 @@ function localPython(payload: string): Promise<unknown | null> {
 /** Exactly one engine handles a click. Local Python is started only on demand. */
 export async function resolveContentDownloads(link: WatchSourceLink, title: string): Promise<ResolvedDownload[]> {
   // These published-page adapters live in TypeScript, including when Python is configured.
-  if (isNexDriveUrl(link.url) || isFastDlUrl(link.url)) return resolveSourceDownloads(link, title);
+  if (isNexDriveUrl(link.url) || isFastDlUrl(link.url)) return validate({ downloads: await resolveSourceDownloads(link, title) }, link, title);
   if (isMoviesDriveArchive(link.url)) {
     const document = await fetchMoviesDriveArchive(link.url, "https://mdrive.lol");
     const mirrors = moviesDriveMirrors(document.html || "", link, title);
@@ -93,7 +93,7 @@ export async function resolveContentDownloads(link: WatchSourceLink, title: stri
   }
   const mode = process.env.WATCH_SOURCE_RESOLVER || "auto";
   if (!["auto", "python", "typescript"].includes(mode)) throw new Error("Invalid WATCH_SOURCE_RESOLVER");
-  if (mode === "typescript") return resolveSourceDownloads(link, title);
+  if (mode === "typescript") return validate({ downloads: await resolveSourceDownloads(link, title) }, link, title);
   const payload = JSON.stringify({ title, link });
   const worker = process.env.WATCH_SOURCE_PYTHON_URL;
   if (worker) return validate(await remotePython(worker, payload), link, title);
@@ -102,5 +102,5 @@ export async function resolveContentDownloads(link: WatchSourceLink, title: stri
     if (result !== null) return validate(result, link, title);
   }
   if (mode === "python") throw new Error("Configure the Python worker URL or install Python 3 locally");
-  return resolveSourceDownloads(link, title);
+  return validate({ downloads: await resolveSourceDownloads(link, title) }, link, title);
 }

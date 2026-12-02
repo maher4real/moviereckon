@@ -132,7 +132,7 @@ class ResolverTests(unittest.TestCase):
         network.pages["https://hubcloud.mov/drive/abc"] = '<a id="download" href="' + page.replace("id=abc", "id=wrong") + '">Generate</a>'
         self.assertEqual(resolver.resolve({"title": "The Trap", "link": link}, network), [])
 
-    def test_signed_probe_requests_one_byte_and_never_reads_video_body(self):
+    def test_signed_probe_reads_only_one_byte(self):
         network = resolver.Network()
         calls = []
         class Response:
@@ -140,12 +140,15 @@ class ResolverTests(unittest.TestCase):
             headers = Message()
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def read(self, *args): raise AssertionError("Must not read a video body")
+            def read(self, size):
+                if size != 1:
+                    raise AssertionError("Probe must read one byte")
+                return b"x"
         network.open = lambda url, method, headers: calls.append((url, method, headers)) or Response()
         network.probe(SIGNED)
         self.assertEqual(calls, [(SIGNED, "GET", {"Range": "bytes=0-0"})])
 
-    def test_head_fallback_and_url_filename_without_disposition(self):
+    def test_unsigned_probe_requires_a_byte_and_accepts_url_filename(self):
         network = resolver.Network()
         calls = []
         class Response:
@@ -153,10 +156,10 @@ class ResolverTests(unittest.TestCase):
             def __init__(self, status): self.status = status
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def read(self, *args): raise AssertionError("Must not read video")
-        network.open = lambda url, method, headers: calls.append((method, headers)) or Response(405 if method == "HEAD" else 206)
-        network.probe(FILE)
-        self.assertEqual(calls, [("HEAD", {}), ("GET", {"Range": "bytes=0-0"})])
+            def read(self, size): return b""
+        network.open = lambda url, method, headers: calls.append((method, headers)) or Response(206)
+        self.assertEqual(network.probe(FILE)[0], 0)
+        self.assertEqual(calls, [("GET", {"Range": "bytes=0-0"})])
         name = NAME.replace(".", "_").replace("_mkv", ".mkv")
         url = FILE + "/" + name
         metadata = headers()

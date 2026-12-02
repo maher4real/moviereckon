@@ -4,15 +4,20 @@ import type { ResolvedDownload, WatchSourceIdentity, WatchSourceLink } from "@/s
 import { resolveDownloadLink } from "@/frontend/lib/mongodbClient";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "./ui/button";
-import WatchMetaChips, { QualityHeading, watchLinkScope } from "./WatchMetaChips";
+import WatchMetaChips, { QualityHeading, WatchSpecChips, watchLinkScope } from "./WatchMetaChips";
 
-export function fileDetails(file: ResolvedDownload) {
+export function fileSpecs(file: ResolvedDownload) {
   const name = file.filename.replaceAll("_", ".");
   const extension = name.match(/\.(mp4|webm|mkv|mov|avi|zip|rar|7z)$/i)?.[1].toUpperCase();
   const features = name.match(/\b(?:2160p|1080p|720p|480p|HDR10|HDR|SDR|Atmos|DDP[257]\.1|AAC|DTS|BluRay|WEB-DL)\b/gi) ?? [];
   const bytes = file.sizeBytes;
   const size = bytes ? bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB` : null;
-  return [...new Set([extension, ...features.map((feature) => /^\d+p$/i.test(feature) ? feature.toLowerCase() : feature.toUpperCase()), size].filter(Boolean))].join(" · ");
+  return [...new Set([extension, ...features.map((feature) => /^\d+p$/i.test(feature) ? feature.toLowerCase() : feature.toUpperCase()), size]
+    .filter((value): value is string => !!value))];
+}
+
+export function fileDetails(file: ResolvedDownload) {
+  return fileSpecs(file).join(" · ");
 }
 
 export default function ResolveDownloadButton({ link, identity, hideScope = false, className, initialFiles = [], onUnavailable }: { link: WatchSourceLink; identity: WatchSourceIdentity; hideScope?: boolean; className?: string; initialFiles?: ResolvedDownload[]; onUnavailable?: () => void }) {
@@ -69,14 +74,15 @@ export default function ResolveDownloadButton({ link, identity, hideScope = fals
     {files.length > 0 && available.length === 0 && <p role="status" className="text-sm text-muted-foreground">This link expired. Refresh for a fresh one.</p>}
     {available.length > 0 && <div className="space-y-2">
       <p role="status" className="sr-only">Ready to download.</p>
-      {available.map((file, index) => <a key={file.url} href={file.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-        aria-label={`Download${available.length > 1 ? ` · Option ${index + 1}` : ""}`}
-        className="group flex min-h-12 w-full items-center gap-3 rounded-lg bg-primary px-4 py-2.5 text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-        <Download className="h-4 w-4 shrink-0 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
-        <span className="text-sm font-semibold">Download{available.length > 1 ? ` · Option ${index + 1}` : ""}</span>
-        <span className="ml-auto min-w-0 truncate text-xs font-medium tabular-nums text-primary-foreground/80">{fileDetails(file)}</span>
-      </a>)}
-      {available[0].expiresAt && <ExpiryNote expiresAt={available[0].expiresAt} now={clock} />}
+      {available.map((file, index) => <div key={file.url} className="space-y-2">
+        <WatchSpecChips specs={fileSpecs(file).filter((spec) => ![link.quality, ...(link.formats ?? [])].some((value) => value?.toLowerCase() === spec.toLowerCase()))} />
+        <a href={file.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+          className="group flex min-h-12 w-full items-center gap-3 rounded-lg bg-primary px-4 py-2.5 text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+          <Download className="h-4 w-4 shrink-0 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
+          <span className="text-sm font-semibold">Download{available.length > 1 ? ` · Option ${index + 1}` : ""}</span>
+        </a>
+        {file.expiresAt && <ExpiryNote expiresAt={file.expiresAt} now={clock} />}
+      </div>)}
     </div>}
   </div>;
 }

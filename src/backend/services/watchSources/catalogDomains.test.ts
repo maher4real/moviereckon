@@ -56,11 +56,11 @@ describe("catalog domain rotation", () => {
     // A redirect to /search/... must not poison the origin cache as a domain-only move.
     expect(fetchDocument.mock.calls[1][0]).toBe(catalog.baseUrl + post);
   });
-  it("uses the observed current domain after the old domain fails", async () => {
+  it("tries the observed current domain first and retains the older one as a fallback", async () => {
     const fetchDocument = vi.fn<typeof fetchSourceDocument>().mockRejectedValueOnce(new TypeError("DNS failure"))
       .mockResolvedValueOnce(response("<h1>Movie</h1>", moved + "/movie/"));
     expect((await createCatalogFetcher(fetchDocument)(config)(config.baseUrl + "/movie/", config.baseUrl)).html).toContain("Movie");
-    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual([config.baseUrl + "/movie/", "https://new17.hdhub4u.cl/movie/"]);
+    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual(["https://new17.hdhub4u.cl/movie/", config.baseUrl + "/movie/"]);
   });
   it("tries the domain another instance last saw working first, and saves a newly working one", async () => {
     const store = { get: vi.fn().mockResolvedValue("https://new14.hdhub4u.cl"), set: vi.fn().mockResolvedValue(undefined) };
@@ -68,7 +68,7 @@ describe("catalog domain rotation", () => {
       .mockRejectedValueOnce(new TypeError("timeout"));
     const read = createCatalogFetcher(fetchDocument, store)(config);
     expect((await read(config.baseUrl + "/movie/", config.baseUrl)).html).toContain("Movie");
-    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual(["https://new14.hdhub4u.cl/movie/", config.baseUrl + "/movie/"]);
+    expect(fetchDocument.mock.calls.map(([url]) => url)).toEqual(["https://new14.hdhub4u.cl/movie/", "https://new17.hdhub4u.cl/movie/"]);
     expect(store.set).toHaveBeenCalledWith("hdhub", "https://new17.hdhub4u.cl");
     await read(config.baseUrl + "/movie/", config.baseUrl);
     expect(store.get).toHaveBeenCalledOnce();
@@ -82,7 +82,7 @@ describe("catalog domain rotation", () => {
     await read(config.baseUrl + "/movie/", config.baseUrl);
     vi.advanceTimersByTime(300_001);
     await read(config.baseUrl + "/movie/", config.baseUrl);
-    expect(fetchDocument.mock.calls[1][0]).toBe(config.baseUrl + "/movie/");
+    expect(fetchDocument.mock.calls[1][0]).toBe("https://new17.hdhub4u.cl/movie/");
     const override = { ...config, baseUrl: "https://replacement.example" };
     fetchDocument.mockRejectedValue(new Error("offline"));
     await expect(create(override)(override.baseUrl + "/movie/", override.baseUrl)).rejects.toThrow("offline");
@@ -95,7 +95,7 @@ describe("catalog domain rotation", () => {
   });
   it("never reuses an old-domain 304 or sends its validators after a redirect", async () => {
     const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: moved + "/movie/" } }))
-      .mockResolvedValue(new Response(null, { status: 304 }));
+      .mockImplementation(async (url: string) => new Response(null, { status: url.startsWith(config.baseUrl) ? 503 : 304 }));
     vi.stubGlobal("fetch", request);
     await expect(createCatalogFetcher()(config)(config.baseUrl + "/movie/", config.baseUrl, { etag: '"old"' })).rejects.toThrow("304");
     expect(request.mock.calls[1][1].headers["If-None-Match"]).toBeUndefined();

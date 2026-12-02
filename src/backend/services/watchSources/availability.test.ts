@@ -7,6 +7,7 @@ vi.mock("./downloads", () => ({ verifyDirectDownload: mocks.direct }));
 vi.mock("./resolve", () => ({ resolveWatchMedia: mocks.watch }));
 vi.mock("./hdStream", () => ({ resolveHdStreamMedia: mocks.hls }));
 import { checkWatchLink, WORKING_CHECK_MS } from "./availability";
+import { SourceHttpError } from "./http";
 let number = 0;
 const base: WatchSourceLink = { id: "file", label: "720p", url: "https://hubcdn.club/file/episode1", host: "hubcdn.club", kind: "download",
   verification: "unverified", quality: "720p", resolution: 720, codec: "H.264", bitDepth: null, size: null,
@@ -37,10 +38,16 @@ describe("working link checks", () => {
     mocks.downloads.mockRejectedValueOnce(new Error("503"));
     expect((await checkWatchLink(link(), "Example", identity)).available).toBe(false);
     mocks.downloads.mockResolvedValue([{ ...file(), expiresAt: new Date(Date.now() + 1000).toISOString() }]);
-    expect((await checkWatchLink(link({ id: "expired" }), "Example", identity)).available).toBe(false);
+    expect(await checkWatchLink(link({ id: "expired" }), "Example", identity)).toMatchObject({ available: false, failure: "expired" });
     const count = mocks.downloads.mock.calls.length;
     expect((await checkWatchLink(link({ url: "https://ads.example/page" }), "Example", identity)).available).toBe(false);
     expect(mocks.downloads).toHaveBeenCalledTimes(count);
+  });
+  it("tracks provider rate limits and timeouts separately", async () => {
+    mocks.downloads.mockRejectedValueOnce(new SourceHttpError(429)).mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+    expect(await checkWatchLink(link({ id: "rate-limit" }), "Example", identity)).toMatchObject({ available: false, failure: "rate_limited" });
+    expect(await checkWatchLink(link({ id: "timeout" }), "Example", identity)).toMatchObject({ available: false, failure: "timeout" });
+    expect(mocks.record).toHaveBeenCalledWith(base.host, false, expect.any(Number), "rate_limited");
   });
   it("requires verified media rather than a URL extracted from a player", async () => {
     const row = link({ kind: "watch", url: "https://hdstream4u.com/file/abcdefgh1234" });
@@ -64,7 +71,8 @@ describe("working link checks", () => {
     expect((await checkWatchLink(row, "Example", identity)).available).toBe(false);
     mocks.watch.mockResolvedValue([{ ...source, mediaVerified: true }]);
     const result = await checkWatchLink({ ...row, id: "progressive-verified" }, "Example", identity);
-    expect(result).toMatchObject({ available: true, watchUrl: source.playerUrl });
+    expect(result).toMatchObject({ available: true, watchUrl: source.playerUrl, playbackSources: [{ ...source, mediaVerified: true }] });
+    expect(mocks.store.mock.calls[0][1].result).not.toHaveProperty("playbackSources");
     expect(Date.parse(result.validUntil) - Date.parse(result.checkedAt)).toBe(WORKING_CHECK_MS);
     mocks.watch.mockResolvedValue([{ ...source, mediaVerified: true, expiresAt: new Date(Date.now() + 1000).toISOString() }]);
     expect((await checkWatchLink({ ...row, id: "progressive-expired" }, "Example", identity)).available).toBe(false);

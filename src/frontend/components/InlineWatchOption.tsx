@@ -6,7 +6,7 @@ import { Button } from "./ui/button";
 import LoadingIndicator from "./LoadingIndicator";
 import { fileDetails } from "./ResolveDownloadButton";
 import type { PlaybackPosition } from "./VideoJsWatchPlayer";
-import { clearProgress, formatClock, playerPrefs, resumePoint, saveProgress, savePlayerPrefs } from "@/frontend/lib/watchProgress";
+import { clearProgress, formatClock, playbackServerScores, playerPrefs, recordPlaybackResult, resumePoint, saveProgress, savePlayerPrefs } from "@/frontend/lib/watchProgress";
 import { detectMediaSupport, planPlayback } from "@/frontend/lib/tvPlayback";
 
 const UP_NEXT_SECONDS = 10;
@@ -16,6 +16,7 @@ const VideoJsWatchPlayer = lazy(() => import("./VideoJsWatchPlayer"));
 export interface InlinePlayback {
   key: string;
   scope: string;
+  host?: string;
   files?: DirectMediaSource[];
   saved?: WatchSourceIdentity & { linkId: string; download?: boolean };
 }
@@ -45,6 +46,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
   // native HLS where a stream allows it, and skip the rest straight away.
   const [support] = useState(() => detectMediaSupport());
   const [browserLimited, setBrowserLimited] = useState(false);
+  const [mediaFailed, setMediaFailed] = useState(false);
   const attemptedOptions = useRef(new Set<string>([selected.key]));
   const handled = useRef<typeof attempt | null>(null);
   // Resume where this device left off, with the viewer's usual volume and speed.
@@ -80,6 +82,8 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
     if (handled.current === attempt) return;
     handled.current = attempt;
     if (plan.unsupported) setBrowserLimited(true);
+    if (failedUrl) setMediaFailed(true);
+    if (failedUrl || resolved.isError || (resolved.isSuccess && !resolved.data.length)) recordPlaybackResult(option.host, false);
     const rejected = failedUrl ? [...excluded, failedUrl] : excluded;
     const expiredFile = !failedUrl && resolved.isSuccess && !resolved.data.length && !!option.files?.length;
     if (option.saved && !refreshed && (failedUrl || expiredFile)) {
@@ -91,9 +95,10 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
       setSwitched((count) => count + 1);
       return;
     }
-    const next = alternatives.find((candidate) =>
+    const scores = playbackServerScores();
+    const next = alternatives.filter((candidate) =>
       candidate.scope === selected.scope && !attemptedOptions.current.has(candidate.key),
-    );
+    ).sort((a, b) => (scores.get(b.host ?? "") ?? 0.5) - (scores.get(a.host ?? "") ?? 0.5))[0];
     if (next) {
       attemptedOptions.current.add(next.key);
       setAttempt({ option: next, run, refreshed: false, excluded: rejected, retryUrl: undefined, version: version + 1 });
@@ -123,16 +128,20 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
 
   return <div className="space-y-2">
     {exhausted ? <div role="alert" className="space-y-3 rounded-lg border border-border/60 p-3 text-sm">
-      <p>{browserLimited ? "This browser can’t play these streams in the MovieReckon player: it has no Media Source Extensions, and its built-in HLS player can’t open them." :
-        "None of the streams would play here."} {external.length ? "The source’s own player may still work." : ""}</p>
+      <p>{mediaFailed ? "The stream failed to load or stopped playing in this browser." :
+        browserLimited ? "This browser can’t play these streams in the MovieReckon player." :
+        "The providers didn’t return a playable stream for this title."} {external.length ? "The source’s own player may still work." : ""}</p>
       {external.length > 0 && <div className="flex flex-wrap gap-2">{external.slice(0, 3).map((item) => <a key={item.href} href={item.href}
         target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
         className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
         Open in source player{external.length > 1 ? ` · ${item.label}` : ""}</a>)}</div>}
       <Button type="button" variant="outline" onClick={() => {
         attemptedOptions.current = new Set([selected.key]);
-        setAttempt({ option: selected, run: run + 1, refreshed: !!selected.saved?.download, excluded: [], retryUrl: undefined, version: version + 1 });
+        setAttempt({ option: selected, run: run + 1, refreshed: !!selected.saved, excluded: [], retryUrl: undefined, version: version + 1 });
         setExhausted(false);
+        setBrowserLimited(false);
+        setMediaFailed(false);
+        setSwitched(0);
       }}>Retry playback</Button>
     </div> : sources.length ? <>
       {switched > 0 && <p role="status" className="text-xs text-amber-400">That stream stopped working, so playback switched to another verified source.</p>}
@@ -147,6 +156,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
       </p>}
       <Suspense fallback={<LoadingIndicator label="Opening player…" />}>
       <VideoJsWatchPlayer key={version} title={title} sources={sources} positionRef={position} onFailure={recover}
+        onPlaybackStart={() => recordPlaybackResult(option.host, true)}
         onProgress={progressKey ? (time, duration) => saveProgress(progressKey, time, duration) : undefined}
         onPrefsChange={savePlayerPrefs}
         onEnded={() => {

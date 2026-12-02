@@ -10,7 +10,7 @@ const link = parseSourcePage(`<h1>Weapons (2025)</h1><h2>Download Links</h2><h3>
 const file = "https://pub-0123456789abcdef0123456789abcdef.r2.dev/file";
 const filename = "Weapons.2025.720p.BluRay.x264.mkv";
 const fastPage = '<a id="download-button" href="dl.php?code=861b73&secret=fixturesecret">Download Now</a>';
-const response = (name = filename, type = "application/octet-stream") => new Response(null, { headers: {
+const response = (name = filename, type = "application/octet-stream") => new Response("x", { headers: {
   "content-type": type, "content-disposition": `attachment; filename="${name}"`, "content-length": "12345",
 } });
 const document = (html: string) => ({ html, etag: null, lastModified: null });
@@ -33,7 +33,7 @@ describe("NexDrive and FastDL", () => {
     expect(await resolveSourceDownloads(season, "Weapons", { fetchDocument, request })).toEqual([]);
     expect(request).not.toHaveBeenCalled();
   });
-  it("resolves published buttons, prepares JSON and verifies final headers", async () => {
+  it("resolves published buttons, prepares JSON and verifies that the file starts transferring", async () => {
     const fetchDocument = vi.fn<typeof fetchSourceDocument>(async (url) => document(url === nex ? `<a href="${fast}">G-Direct</a>` : url === fast ? fastPage : JSON.stringify({ ok: true, url: file })));
     const request = vi.fn().mockResolvedValue(response());
     expect(await resolveSourceDownloads(link, "Weapons", { fetchDocument, request })).toMatchObject([{ url: file, filename, sizeBytes: 12345 }]);
@@ -44,7 +44,7 @@ describe("NexDrive and FastDL", () => {
     expect(prepare.searchParams.get("hash")).toMatch(/^[a-f0-9]{24}$/);
     expect(prepare.searchParams.get("cfs")).toMatch(/^[a-f0-9]{16}$/);
     expect(fetchDocument.mock.calls[2][3]?.format).toBe("json");
-    expect(request).toHaveBeenCalledWith(file, expect.objectContaining({ method: "HEAD", redirect: "manual" }));
+    expect(request).toHaveBeenCalledWith(file, expect.objectContaining({ method: "GET", headers: { Range: "bytes=0-0" }, redirect: "manual" }));
     expect(new Set(fetchDocument.mock.calls.map((call) => call[3]?.signal)).size).toBe(1);
   });
   it("keeps trying mirrors when FastDL is challenged and ignores ads and loops", async () => {

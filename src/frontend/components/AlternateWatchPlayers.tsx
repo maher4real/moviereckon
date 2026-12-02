@@ -27,10 +27,10 @@ export default function AlternateWatchPlayers({ id, type, season, episode, actio
       <summary className="cursor-pointer py-3 font-medium">Check external download options</summary>
       <p className="text-muted-foreground">These sites check file availability when opened.</p>
       <a className="inline-flex min-h-11 items-center underline" href={`https://rivestream.pro/download?${riveQuery}`}
-        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open download page in new tab</a>
-      <a className="ml-4 inline-flex min-h-11 items-center underline" href={`https://vidvault.to/${path}`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Check file conversion options</a>
+        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label="Server 1 · Open download page in new tab">Server 1</a>
+      <a className="ml-4 inline-flex min-h-11 items-center underline" href={`https://vidvault.to/${path}`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label="Server 2 · Check file conversion options">Server 2</a>
       {fileDirectory && <a className="ml-4 inline-flex min-h-11 items-center underline" href={fileDirectory} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
-        {type === "tv" ? `Browse season ${season} files` : "Browse movie files"}
+        <span aria-hidden="true">Server 3</span><span className="sr-only">Server 3 · {type === "tv" ? `Browse season ${season} files` : "Browse movie files"}</span>
       </a>}
     </details>;
   }
@@ -65,10 +65,10 @@ export default function AlternateWatchPlayers({ id, type, season, episode, actio
       <span aria-hidden="true" className="text-muted-foreground transition-transform duration-200 group-open:rotate-90">›</span>
     </summary>
     <p className="text-muted-foreground">These sites check playback themselves and open in a new tab. They don’t give MovieReckon a direct stream.</p>
-    <ul aria-label="External player" className="flex flex-wrap gap-2 py-3">{urls.map((url) => <li key={url}>
+    <ul aria-label="External players" className="flex flex-wrap gap-2 py-3">{urls.map((url, index) => <li key={url}>
       <a className={chip} href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-        aria-label={`Open ${new URL(url).hostname.replace(/^www\./, "")} in a new tab`}>
-        {new URL(url).hostname.replace(/^www\./, "")}<ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+        aria-label={`Open Server ${index + 1} in a new tab`}>
+        Server {index + 1}<ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
       </a></li>)}</ul>
   </details>
     <details className="group mt-3 rounded-xl border border-border/60 bg-card/30 px-4 text-sm">
@@ -77,6 +77,6 @@ export default function AlternateWatchPlayers({ id, type, season, episode, actio
         <span aria-hidden="true" className="text-muted-foreground transition-transform duration-200 group-open:rotate-90">›</span>
       </summary>
       <div className="flex flex-wrap gap-2 pb-3">{catalogs.map((url, i) => <a key={url} className={chip} href={url}
-        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Search catalog {i + 1}<ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /></a>)}</div>
+        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Server {i + 1}<ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /></a>)}</div>
     </details></>;
 }

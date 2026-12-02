@@ -33,6 +33,13 @@ export function QualityHeading({ link, className }: { link: WatchSourceLink; cla
 
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
+export function WatchSpecChips({ specs }: { specs: string[] }) {
+  if (!specs.length) return null;
+  return <ul className="flex flex-wrap gap-1.5">
+    {specs.map((chip) => <li key={chip} className="rounded-md bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-foreground/75 ring-1 ring-inset ring-border/60">{chip}</li>)}
+  </ul>;
+}
+
 /** Facts about a source: technical specs as chips, audio languages as one readable line. */
 export default function WatchMetaChips({ link, skip = [], className }: { link: WatchSourceLink; skip?: Array<string | null | undefined>; className?: string }) {
   const specs = [...new Set([watchLinkScope(link), link.codec, link.bitDepth ? `${link.bitDepth}-bit` : null, ...(link.formats || []), link.size]
@@ -40,9 +47,7 @@ export default function WatchMetaChips({ link, skip = [], className }: { link: W
   const languages = [...new Set((link.languages || []).filter((value) => !!value && !skip.includes(value)).map(capitalize))];
   if (!specs.length && !languages.length) return null;
   return <div className={cn("min-w-0 space-y-1.5", className)}>
-    {specs.length > 0 && <ul className="flex flex-wrap gap-1.5">
-      {specs.map((chip) => <li key={chip} className="rounded-md bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-foreground/75 ring-1 ring-inset ring-border/60">{chip}</li>)}
-    </ul>}
+    <WatchSpecChips specs={specs} />
     {languages.length > 0 && <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       <AudioLines className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span className="sr-only">Audio:</span>

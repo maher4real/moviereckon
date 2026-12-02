@@ -113,8 +113,11 @@ export interface WatchLinkCheck {
   linkId: string;
   url: string;
   available: boolean;
+  failure?: "rate_limited" | "timeout" | "expired" | "unavailable";
   watchUrl?: string;
   playable?: boolean;
+  /** Short-lived verified sources from the current check, when small enough to send inline. */
+  playbackSources?: DirectMediaSource[];
   checkedAt: string;
   validUntil: string;
   downloads: ResolvedDownload[];

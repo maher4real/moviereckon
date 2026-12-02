@@ -8,7 +8,7 @@ import WatchMetaChips, { QualityHeading, watchLinkScope } from "./WatchMetaChips
  * One verified link: quality first, then quiet facts, then its actions. Cards
  * fade in as each link passes its check, so the list grows one by one.
  */
-export default function WatchSourceCard({ link, skip = [], badge, actions, children, className }: {
+export default function WatchSourceCard({ link, skip = [], badge, actions, children, className, server }: {
   link?: WatchSourceLink;
   /** Chip values already shown elsewhere (e.g. the episode heading). */
   skip?: Array<string | null | undefined>;
@@ -18,8 +18,10 @@ export default function WatchSourceCard({ link, skip = [], badge, actions, child
   /** Replaces the default heading block (e.g. a download resolver with its own layout). */
   children?: ReactNode;
   className?: string;
+  server?: number;
 }) {
   return <li className={cn("watch-card-enter min-w-0 rounded-xl border border-border/60 bg-card/50 p-4 transition-colors duration-200 hover:border-border focus-within:border-primary/60 focus-within:bg-card/80", className)}>
+    {server !== undefined && <p className="mb-2 text-xs font-medium text-muted-foreground">Server {server}</p>}
     {children ?? <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex flex-wrap items-center gap-2">

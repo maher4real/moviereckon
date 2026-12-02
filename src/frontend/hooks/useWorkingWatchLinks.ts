@@ -40,7 +40,7 @@ async function waitForBudget(signal: AbortSignal) {
   // Synchronous when a slot is free, so the first requests leave immediately.
   for (let delay = takeBudget(); delay; delay = takeBudget()) {
     await sleep(delay, signal);
-    signal.throwIfAborted();
+    if (signal.aborted) throw signal.reason ?? new DOMException("Request aborted", "AbortError");
   }
 }
 const retryAfter = (failure: unknown) =>

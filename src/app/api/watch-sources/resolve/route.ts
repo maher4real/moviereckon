@@ -7,7 +7,8 @@ import { lookupContentSources } from "@/backend/services/watchSources/store";
 import { verifiedPlaybackSources } from "@/backend/services/watchSources/availability";
 import { resolveWatchMedia } from "@/backend/services/watchSources/resolve";
 import { resolveContentDownloads } from "@/backend/services/watchSources/downloadResolver";
-import { isResolvableDownload } from "@/shared/lib/watchSources";
+import { verifyDirectDownload } from "@/backend/services/watchSources/downloads";
+import { isDirectFileLink, isResolvableDownload } from "@/shared/lib/watchSources";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -32,8 +33,9 @@ export async function POST(request: Request) {
     const source = saved.sources.find((item) => item.links.some((link) => link.id === linkId));
     const link = source?.links.find((item) => item.id === linkId);
     if (!link || !source) return json({ error: "This source is no longer saved for this title. Fetch links again" }, 404);
-    if (!playback && isResolvableDownload(link)) {
-      const downloads = await resolveContentDownloads(link, source.title);
+    const indirectDownload = isResolvableDownload(link);
+    if (!playback && (indirectDownload || isDirectFileLink(link.url))) {
+      const downloads = await (indirectDownload ? resolveContentDownloads(link, source.title) : verifyDirectDownload(link, source.title));
       if (!downloads.length) return json({ error: "No working file matching this title and episode could be confirmed. Try another quality or source" }, 422);
       return json({ sources: [], downloads });
     }

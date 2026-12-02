@@ -108,7 +108,7 @@ export async function readSourceSearchEvents(
   };
   try {
     while (!complete) {
-      signal?.throwIfAborted();
+      if (signal?.aborted) throw signal.reason ?? new DOMException("Request aborted", "AbortError");
       const { value, done } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
       if (buffer.length > 4_000_000) throw new Error("Search response was too large");
@@ -128,23 +128,36 @@ export async function readSourceSearchEvents(
  */
 export async function checkWatchLinks(identity: WatchSourceIdentity, linkIds: string[], signal?: AbortSignal, force = false,
   onCheck?: (check: WatchLinkCheck) => void): Promise<WatchLinkCheck[]> {
-  const response = await fetchWithAuth("/api/watch-sources/check", {
-    method: "POST", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(55_000)]) : AbortSignal.timeout(55_000),
-    ...(onCheck ? { headers: { Accept: "application/x-ndjson" } } : {}),
-    body: JSON.stringify({ ...identity, linkIds, ...(force ? { force: true } : {}) }),
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    const retryAfter = Number(response.headers.get("Retry-After"));
-    throw Object.assign(new Error(data?.error || "Unable to check links"), {
-      retryAfterMs: Number.isFinite(retryAfter) ? Math.min(60_000, Math.max(0, retryAfter * 1000)) : 0,
+  // Older TV browsers have AbortController but lack AbortSignal.any/timeout.
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(() => controller.abort(), 55_000);
+  try {
+    const response = await fetchWithAuth("/api/watch-sources/check", {
+      method: "POST", signal: controller.signal,
+      ...(onCheck ? { headers: { Accept: "application/x-ndjson" } } : {}),
+      body: JSON.stringify({ ...identity, linkIds, ...(force ? { force: true } : {}) }),
     });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      throw Object.assign(new Error(data?.error || "Unable to check links"), {
+        retryAfterMs: Number.isFinite(retryAfter) ? Math.min(60_000, Math.max(0, retryAfter * 1000)) : 0,
+      });
+    }
+    if (onCheck && response.headers.get("content-type")?.includes("application/x-ndjson")) {
+      return await readCheckEvents(response, linkIds, onCheck);
+    }
+    const data = await response.json().catch(() => null);
+    if (!Array.isArray(data?.checks)) throw new Error("The link check was incomplete");
+    for (const check of data.checks as WatchLinkCheck[]) onCheck?.(check);
+    return data.checks;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
   }
-  if (onCheck && response.headers.get("content-type")?.includes("application/x-ndjson")) return readCheckEvents(response, linkIds, onCheck);
-  const data = await response.json().catch(() => null);
-  if (!Array.isArray(data?.checks)) throw new Error("The link check was incomplete");
-  for (const check of data.checks as WatchLinkCheck[]) onCheck?.(check);
-  return data.checks;
 }
 
 async function readCheckEvents(response: Response, linkIds: string[], onCheck: (check: WatchLinkCheck) => void): Promise<WatchLinkCheck[]> {

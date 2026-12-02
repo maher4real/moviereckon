@@ -100,10 +100,47 @@ describe("Video.js watch player on TV browsers", () => {
   });
 
   it("offers large remote-friendly transport buttons on a TV", async () => {
-    renderPlayer(true);
+    const { frame } = renderPlayer(true);
     const toolbar = screen.getByRole("toolbar", { name: "Playback controls" });
+    expect(frame).toContainElement(toolbar);
     expect(toolbar).toHaveTextContent("Full screen");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Play" })); });
     expect(play).toHaveBeenCalled();
+  });
+
+  it("switches quality inside the picture and preserves the playback position", () => {
+    const positionRef = { current: { time: 0, paused: false, muted: false, volume: 1, rate: 1 } };
+    const next = { ...mp4, url: "https://files.example.com/movie-720p.mp4", label: "720p" };
+    render(<VideoJsWatchPlayer title="Heat" sources={[mp4, next]} positionRef={positionRef} onFailure={vi.fn()} tv={false} />);
+    const picker = screen.getByRole("combobox", { name: "Video quality" });
+    expect(screen.getByRole("group", { name: "Heat player" })).toContainElement(picker);
+    const media = screen.getByTestId("media") as HTMLVideoElement;
+    fireEvent.loadedMetadata(media);
+    media.currentTime = 12;
+    fireEvent.play(media);
+    fireEvent.change(picker, { target: { value: "1" } });
+    expect(screen.getByTestId("media")).toHaveAttribute("data-src", next.url);
+    expect(positionRef.current).toMatchObject({ time: 12, paused: false });
+    expect(picker).toHaveValue("1");
+  });
+
+  it("reports a start once playback advances after the playing event", () => {
+    const started = vi.fn();
+    const positionRef = { current: { time: 12, paused: false, muted: false, volume: 1, rate: 1 } };
+    render(<VideoJsWatchPlayer title="Heat" sources={[mp4]} positionRef={positionRef} onFailure={vi.fn()} onPlaybackStart={started} tv={false} />);
+    const media = screen.getByTestId("media") as HTMLVideoElement;
+    Object.defineProperty(media, "paused", { value: false });
+    Object.defineProperty(media, "videoWidth", { value: 1920 });
+    media.currentTime = 12;
+    fireEvent.timeUpdate(media);
+    expect(started).not.toHaveBeenCalled();
+    fireEvent.playing(media);
+    fireEvent.timeUpdate(media);
+    expect(started).not.toHaveBeenCalled();
+    media.currentTime = 12.5;
+    fireEvent.timeUpdate(media);
+    media.currentTime = 13;
+    fireEvent.timeUpdate(media);
+    expect(started).toHaveBeenCalledOnce();
   });
 });

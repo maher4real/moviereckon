@@ -13,7 +13,8 @@ interface SearchMarker { _id: string; searchedAt: Date; found: boolean; expiresA
 export interface StoredCheck { result: WatchLinkCheck; watchUntil: number }
 interface CheckRecord extends StoredCheck { _id: string; expiresAt: Date }
 /** Per-host, per-day tally of real link checks (cached verdicts are not counted). */
-interface HostDay { _id: string; host: string; day: string; ok: number; fail: number; expiresAt: Date }
+interface HostDay { _id: string; host: string; day: string; ok: number; fail: number; expiresAt: Date;
+  failures?: Partial<Record<NonNullable<WatchLinkCheck["failure"]>, number>> }
 /** How many recent days of host outcomes count toward its health. */
 export const HOST_HEALTH_DAYS = 2;
 /** A catalog's working domain and its recent search failures. */
@@ -79,12 +80,12 @@ export async function storeCheck(key: string, stored: StoredCheck) {
 
 const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 
-export async function recordHostOutcome(host: string, ok: boolean, now = Date.now()) {
+export async function recordHostOutcome(host: string, ok: boolean, now = Date.now(), failure?: WatchLinkCheck["failure"]) {
   if (!enabled() || !host) return;
   const day = dayOf(now);
   try {
     await (await collections()).hosts.updateOne({ _id: `${host}:${day}` }, {
-      $inc: { ok: ok ? 1 : 0, fail: ok ? 0 : 1 },
+      $inc: { ok: ok ? 1 : 0, fail: ok ? 0 : 1, ...(!ok && failure ? { [`failures.${failure}`]: 1 } : {}) },
       $setOnInsert: { host, day, expiresAt: new Date(now + (HOST_HEALTH_DAYS + 1) * 86_400_000) },
     }, { upsert: true });
   } catch { /* best effort */ }
