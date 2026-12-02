@@ -77,7 +77,7 @@ describe("watch source popup", () => {
     expect(card).not.toHaveTextContent("HDStream");
     expect(card).not.toHaveTextContent(link.host);
     expect(card).toHaveTextContent("1080p");
-    expect(watchLink).toHaveTextContent("Open player");
+    expect(watchLink).toHaveTextContent("Open in new tab");
     expect(document.querySelector("video")).toBeNull();
     expect(screen.getByRole("button", { name: "Search again" })).toBeDisabled();
     expect((mocks.read.mock.calls[0][2] as AbortSignal).aborted).toBe(true);
@@ -110,7 +110,7 @@ describe("watch source popup", () => {
     render(view(420));
     await open();
     showTab(/Watch/);
-    const play = await screen.findByRole("button", { name: "Play here" });
+    const play = await screen.findByRole("button", { name: /Play Server \d+ here · 1080p/ });
     expect(mocks.resolve).not.toHaveBeenCalled();
     fireEvent.click(play);
     expect(await screen.findByTestId("videojs-player")).toHaveTextContent(url);
@@ -119,24 +119,31 @@ describe("watch source popup", () => {
     expect(screen.queryByTestId("videojs-player")).not.toBeInTheDocument();
   });
 
-  it("starts the best verified stream from Play best without opening the Watch tab first", async () => {
-    mocks.read.mockResolvedValue(populated);
-    const url = "https://media.example/best.m3u8";
-    mocks.check.mockResolvedValue([{ linkId: link.id, url: link.url, available: true, playable: true,
-      playbackSources: [{ url, format: "hls", label: "1080p" }],
-      checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [] }]);
+  it("lists each quality and starts the selected server without a default play action", async () => {
+    const lower = { ...link, id: "lower", quality: "720p", resolution: 720, url: "https://hdstream4u.com/file/abcdefgh2345" };
+    mocks.read.mockResolvedValue({ ...populated, sources: [{ ...populated.sources[0], links: [lower, link] }] });
+    const checks = [lower, link].map((item) => ({
+      linkId: item.id, url: item.url, available: true, playable: true,
+      playbackSources: [{ url: `https://media.example/${item.quality}.m3u8`, format: "hls", label: item.quality }],
+      checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [],
+    }));
+    mocks.check.mockResolvedValue(checks);
     render(view(430));
     await open();
-    showTab(/Download/);
-    expect(screen.getByRole("tab", { name: /Download/ })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(await screen.findByRole("button", { name: /Play best: 1080p/ }));
-    expect(screen.getByRole("tab", { name: /Watch/ })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByTestId("videojs-player")).toHaveTextContent(url);
-    expect(mocks.resolve).not.toHaveBeenCalled();
+    const servers = screen.getByRole("list", { name: "Watch servers" });
+    const highQuality = await within(servers).findByRole("button", { name: "Play Server 1 here · 1080p" });
+    const lowQuality = within(servers).getByRole("button", { name: "Play Server 2 here · 720p" });
+    expect(within(servers).getByRole("button", { name: "Play Server 8 here" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Play best/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("videojs-player")).not.toBeInTheDocument();
+    fireEvent.click(lowQuality);
+    expect(await screen.findByTestId("videojs-player")).toHaveTextContent("/720p.m3u8");
+    fireEvent.click(highQuality);
+    expect(await screen.findByText(/1080p\.m3u8/)).toBeInTheDocument();
+    expect(mocks.resolve).not.toHaveBeenCalled();
   });
 
-  it("lays the popup out for a TV remote and puts focus on Play best once it is verified", async () => {
+  it("lays the popup out for a TV remote and starts focus on the Watch tab", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 Chrome/94.0 TV Safari/537.36");
     mocks.read.mockResolvedValue(populated);
     mocks.check.mockResolvedValue([{ linkId: link.id, url: link.url, available: true, playable: true,
@@ -144,7 +151,7 @@ describe("watch source popup", () => {
     render(view(431));
     await open();
     expect(screen.getByRole("dialog")).toHaveAttribute("data-tv");
-    expect(await screen.findByRole("button", { name: /Play best: 1080p/ })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: /Watch/ })).toHaveFocus();
     // Moving across tabs with the remote does not switch them (and close a player) until OK.
     const download = screen.getByRole("tab", { name: /Download/ });
     fireEvent.keyDown(screen.getByRole("tab", { name: /Watch/ }), { key: "ArrowRight" });
@@ -172,7 +179,7 @@ describe("watch source popup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
     await screen.findByRole("tab", { name: /Watch/ });
     showTab(/Watch/);
-    const buttons = await screen.findAllByRole("button", { name: "Play here" });
+    const buttons = await screen.findAllByRole("button", { name: /Play Server \d+ here · 1080p/ });
     fireEvent.click(buttons[0]);
     expect(await screen.findByTestId("videojs-player")).toHaveTextContent(initial);
     fireEvent.click(screen.getByRole("button", { name: "Simulate playback error" }));
@@ -194,7 +201,7 @@ describe("watch source popup", () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={422} title="Example" contentType="tv" variant="episode"
       season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 2 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Play best/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Play Server \d+ here · 1080p/ }));
     expect(await screen.findByTestId("videojs-player")).toHaveTextContent("ep1.m3u8");
     // Episode 2 is searched and checked in the background while episode 1 plays.
     await waitFor(() => expect(mocks.search).toHaveBeenCalledWith({ contentId: 422, contentType: "tv", season: 1, episode: 2 }, expect.any(Function), expect.any(AbortSignal)));
@@ -217,7 +224,7 @@ describe("watch source popup", () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={423} title="Example" contentType="tv" variant="episode"
       season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 2 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Play best/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Play Server \d+ here · 1080p/ }));
     expect(await screen.findByTestId("videojs-player")).toHaveAttribute("data-start", "1384");
     expect(screen.getByText("23:04")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start over" }));
@@ -237,6 +244,27 @@ describe("watch source popup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
     expect(await screen.findByRole("link", { name: "Open Server 1 in a new tab" })).toHaveAttribute("href", "https://vidrock.net/tv/42009/1/1");
     expect(screen.queryByText("vidrock.net")).not.toBeInTheDocument();
+  });
+
+  it("plays a supported numbered server inline and closes its frame when changing episodes or tabs", async () => {
+    render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
+      variant="episode" season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
+    const play = await screen.findByRole("button", { name: "Play Server 6 here" });
+    expect(screen.queryByTitle("Black Mirror · Server 6")).not.toBeInTheDocument();
+    fireEvent.click(play);
+    const first = screen.getByTitle("Black Mirror · Server 6");
+    expect(first).toHaveAttribute("src", "https://vaplayer.ru/embed/tv/42009/1/1");
+    expect(screen.queryByText("No verified in-app streams found.")).not.toBeInTheDocument();
+    expect(play).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: "Open Server 6 in a new tab" })).toHaveAttribute("href", "https://vaplayer.ru/embed/tv/42009/1/1");
+    fireEvent.click(within(screen.getByRole("group", { name: "Episode" })).getByRole("button", { name: "3" }));
+    expect(first).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Play Server 6 here" }));
+    const third = screen.getByTitle("Black Mirror · Server 6");
+    expect(third).toHaveAttribute("src", "https://vaplayer.ru/embed/tv/42009/1/3");
+    showTab(/Download/);
+    expect(third).not.toBeInTheDocument();
   });
 
   it("opens Watch on the requested episode and lists episodes before any files are found", async () => {

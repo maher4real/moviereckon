@@ -162,7 +162,7 @@ describe("TVDetail", () => {
     expect(within(second).getByRole("link", { name: /Watch .*:/ })).toHaveAttribute("href", "https://hdstream4u.com/file/s2e1abcdefgh");
   });
 
-  it("groups series watch and download links by episode", async () => {
+  it("lists series watch servers together and keeps the download pack groups", async () => {
     const query = mocks.useQuery.getMockImplementation()!;
     mocks.useQuery.mockImplementation((options) => {
       if (options.queryKey[0] === "watch-sources") return { data: { sources: [{ links: [
@@ -184,10 +184,11 @@ describe("TVDetail", () => {
     expect(packHeadings).toEqual(["Season 1 pack1", "Season 2 pack1"]);
 
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    const episodeHeadings = within(popup).getAllByRole("heading", { level: 4 });
-    expect(episodeHeadings.map((heading) => heading.textContent)).toEqual(["S1 · E12", "S1 · E21"]);
-    const firstEpisode = episodeHeadings[0].closest("section")!;
-    expect(within(firstEpisode).getAllByRole("link", { name: /Watch .*:/ })).toHaveLength(2);
+    expect(within(popup).queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
+    const servers = within(popup).getByRole("list", { name: "Watch servers" });
+    expect(within(servers).getAllByRole("link", { name: /Watch .*:/ })).toHaveLength(3);
+    expect(within(servers).getAllByText("S1 · E1")).toHaveLength(2);
+    expect(within(servers).getByText("S1 · E2")).toBeInTheDocument();
   });
 
   it("shows the per-series popup search for admins", async () => {
