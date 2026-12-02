@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { WATCH_EMBED_BASE } from "@/shared/lib/watchEmbeds";
 
 export function buildContentSecurityPolicy(nonce: string, isDevelopment: boolean): string {
   return [
@@ -14,7 +15,7 @@ export function buildContentSecurityPolicy(nonce: string, isDevelopment: boolean
     // HLS manifests/segments use fetch from the browser to rotating HTTPS media hosts.
     // This SPA can navigate to a detail page without requesting a new document policy.
     "connect-src 'self' https: blob:",
-    "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.dailymotion.com https://geo.dailymotion.com https://challenges.cloudflare.com",
+    `frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.dailymotion.com https://geo.dailymotion.com https://challenges.cloudflare.com ${WATCH_EMBED_BASE}`,
     "font-src 'self' data:",
     "media-src 'self' https: blob:",
     "worker-src 'self' blob:",

@@ -20,8 +20,7 @@ const hdStream: DirectMediaSource = { url: "https://a1.acek-cdn.com/movie/index.
 function renderOption(files: DirectMediaSource[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}>
-    <InlineWatchOption title="Heat" selected={{ key: "a", scope: "movie", files }} alternatives={[]} onClose={() => {}}
-      external={[{ href: "https://source.example.com/watch/heat", label: "1080p" }]} />
+    <InlineWatchOption title="Heat" selected={{ key: "a", scope: "movie", files }} alternatives={[]} onClose={() => {}} />
   </QueryClientProvider>);
 }
 
@@ -30,7 +29,8 @@ describe("in-app playback on browsers without hls.js", () => {
     support.current = { mse: false, nativeHls: false };
     renderOption([hubStream]);
     expect(await screen.findByRole("alert")).toHaveTextContent("This browser can’t play these streams in the MovieReckon player");
-    expect(screen.getByRole("link", { name: /Open in source player/ })).toHaveAttribute("href", "https://source.example.com/watch/heat");
+    expect(screen.getByRole("button", { name: "Retry playback" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByTestId("player")).not.toBeInTheDocument();
   });
 

@@ -8,6 +8,7 @@ describe("nonce CSP", () => {
     expect(policy).toContain("media-src 'self' https: blob:;");
     expect(policy).toContain("worker-src 'self' blob:;");
     expect(policy).toContain("script-src 'self' 'nonce-media-nonce' 'strict-dynamic' https://challenges.cloudflare.com;");
+    expect(policy).toMatch(/frame-src [^;]* https:\/\/cinesrc\.st\/embed\/;/);
     expect(policy).not.toMatch(/frame-src [^;]*(?:vaplayer\.ru|vidsrc2\.ru)/);
     expect(policy).toContain("frame-ancestors 'none';");
     expect(policy).not.toContain("frame-src https:;");

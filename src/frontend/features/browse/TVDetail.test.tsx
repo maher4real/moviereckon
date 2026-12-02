@@ -150,8 +150,9 @@ describe("TVDetail", () => {
     expect(chosen(popup, "Season")).toHaveTextContent("Season 1");
     expect(chosen(popup, "Episode")).toHaveTextContent("1");
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    expect(within(popup).getByRole("link", { name: /Watch .*:/ })).toHaveAttribute("href", "https://hdstream4u.com/file/s1e1abcdefgh");
-    expect(within(popup).queryByRole("link", { name: /season pack/ })).not.toBeInTheDocument();
+    fireEvent.click(within(popup).getByRole("button", { name: "Play Server 4 here" }));
+    expect(within(popup).getByTitle(/embedded player/)).toHaveAttribute("src", "https://cinesrc.st/embed/tv/321?s=1&e=1&autonext=false");
+    expect(within(popup).queryByRole("link")).not.toBeInTheDocument();
     fireEvent.click(within(popup).getByRole("button", { name: "Close" }));
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Season 2" }));
     fireEvent.click(await screen.findByRole("button", { name: "Watch episode 1" }));
@@ -159,7 +160,8 @@ describe("TVDetail", () => {
     await within(second).findByRole("group", { name: "Season" });
     expect(chosen(second, "Season")).toHaveTextContent("Season 2");
     fireEvent.mouseDown(within(second).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    expect(within(second).getByRole("link", { name: /Watch .*:/ })).toHaveAttribute("href", "https://hdstream4u.com/file/s2e1abcdefgh");
+    fireEvent.click(within(second).getByRole("button", { name: "Play Server 4 here" }));
+    expect(within(second).getByTitle(/embedded player/)).toHaveAttribute("src", "https://cinesrc.st/embed/tv/321?s=2&e=1&autonext=false");
   });
 
   it("lists series watch servers together and keeps the download pack groups", async () => {
@@ -186,7 +188,8 @@ describe("TVDetail", () => {
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
     expect(within(popup).queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
     const servers = within(popup).getByRole("list", { name: "Watch servers" });
-    expect(within(servers).getAllByRole("link", { name: /Watch .*:/ })).toHaveLength(3);
+    expect(within(servers).getAllByRole("listitem").filter((row) => row.parentElement === servers)).toHaveLength(3);
+    expect(within(servers).queryByRole("link")).not.toBeInTheDocument();
     expect(within(servers).getAllByText("S1 · E1")).toHaveLength(2);
     expect(within(servers).getByText("S1 · E2")).toBeInTheDocument();
   });

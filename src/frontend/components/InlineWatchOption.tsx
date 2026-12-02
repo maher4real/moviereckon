@@ -28,7 +28,7 @@ export function playableFiles(files: ResolvedDownload[]): DirectMediaSource[] {
   });
 }
 
-export default function InlineWatchOption({ title, selected, alternatives, onClose, progressKey, next, external = [] }: {
+export default function InlineWatchOption({ title, selected, alternatives, onClose, progressKey, next }: {
   title: string;
   selected: InlinePlayback;
   alternatives: InlinePlayback[];
@@ -37,8 +37,6 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
   progressKey?: string;
   /** Offered with a countdown when playback reaches the end. */
   next?: { label: string; start: () => void };
-  /** The sources' own players, offered when no stream plays inside the app. */
-  external?: Array<{ href: string; label: string }>;
 }) {
   const [attempt, setAttempt] = useState({ option: selected, run: 0, refreshed: false, version: 0,
     excluded: [] as string[], retryUrl: undefined as string | undefined, backup: [] as DirectMediaSource[] });
@@ -139,11 +137,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
     {exhausted ? <div role="alert" className="space-y-3 rounded-lg border border-border/60 p-3 text-sm">
       <p>{mediaFailed ? "The stream failed to load or stopped playing in this browser." :
         browserLimited ? "This browser can’t play these streams in the MovieReckon player." :
-        "The providers didn’t return a playable stream for this title."} {external.length ? "The source’s own player may still work." : ""}</p>
-      {external.length > 0 && <div className="flex flex-wrap gap-2">{external.slice(0, 3).map((item) => <a key={item.href} href={item.href}
-        target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-        Open in source player{external.length > 1 ? ` · ${item.label}` : ""}</a>)}</div>}
+        "The providers didn’t return a playable stream for this title."}</p>
       <Button type="button" variant="outline" onClick={() => {
         attemptedOptions.current = new Set([selected.key]);
         setAttempt({ option: selected, run: run + 1, refreshed: !!selected.saved, excluded: [], retryUrl: undefined, backup: [], version: version + 1 });

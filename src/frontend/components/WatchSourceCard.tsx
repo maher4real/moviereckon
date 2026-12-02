@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { CircleCheck, ExternalLink } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import type { WatchSourceLink } from "@/shared/types/watchSources";
 import { cn } from "@/shared/lib/utils";
-import WatchMetaChips, { QualityHeading, watchLinkScope } from "./WatchMetaChips";
+import WatchMetaChips, { QualityHeading } from "./WatchMetaChips";
 
 /**
  * One verified link: quality first, then quiet facts, then its actions. Cards
@@ -34,15 +34,6 @@ export default function WatchSourceCard({ link, skip = [], badge, actions, child
       {actions && <div className="flex shrink-0 flex-wrap gap-2 [&>*]:flex-1 sm:flex-col sm:items-stretch sm:[&>*]:flex-none">{actions}</div>}
     </div>}
   </li>;
-}
-
-/** A quiet secondary action that opens the link's own site in a new tab. */
-export function SourceSiteLink({ href, label, context, link }: { href: string; label: string; context: string; link: WatchSourceLink }) {
-  const detail = [watchLinkScope(link), link.quality || "Standard", link.codec].filter(Boolean).join(" · ");
-  return <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label={`Watch ${context}: ${detail} (opens in a new tab)`}
-    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-background/60 px-4 text-sm font-medium text-foreground/90 transition-colors duration-200 hover:bg-primary/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-    {label}<ExternalLink className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-  </a>;
 }
 
 /** Placeholder at the end of a list while more links are still being checked. */

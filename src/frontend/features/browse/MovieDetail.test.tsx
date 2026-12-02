@@ -1,5 +1,5 @@
 import type { WatchSourceLink } from "@/shared/types/watchSources";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MovieDetail from "./MovieDetail";
 
@@ -114,7 +114,7 @@ const movie = {
 };
 
 describe("MovieDetail", () => {
-  it("shows checked movie players in a popup to regular users", async () => {
+  it("opens a movie server inside the Watch popup for regular users", async () => {
     const query = mocks.useQuery.getMockImplementation()!;
     mocks.useQuery.mockImplementation((options) => options.queryKey[0] === "watch-sources" ? {
       data: { sources: [{ links: [{ id: "movie-watch", label: "WATCH", url: "https://hdstream4u.com/file/movie1234567", host: "player.example",
@@ -124,9 +124,11 @@ describe("MovieDetail", () => {
     render(<MovieDetail />);
     expect(screen.queryByRole("region", { name: "Watch movie" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Watch movie" }));
-    expect(await screen.findByRole("dialog", { name: "Dune: Part Two" })).toBeInTheDocument();
+    const popup = await screen.findByRole("dialog", { name: "Dune: Part Two" });
     fireEvent.mouseDown(await screen.findByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    expect(await screen.findByRole("link", { name: /Watch .*:/ })).toHaveAttribute("href", "https://hdstream4u.com/file/movie1234567");
+    fireEvent.click(await within(popup).findByRole("button", { name: "Play Server 4 here" }));
+    expect(within(popup).getByTitle("Dune: Part Two embedded player")).toHaveAttribute("src", "https://cinesrc.st/embed/movie/693134");
+    expect(within(popup).queryByRole("link")).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Search again" })).toBeInTheDocument();
   });
 
