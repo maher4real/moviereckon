@@ -14,7 +14,7 @@ export function isTvBrowser(userAgent = typeof navigator === "undefined" ? "" : 
 }
 
 export interface MediaSupport {
-  /** hls.js can run: Media Source Extensions (or Apple's ManagedMediaSource) with H.264/AAC. */
+  /** hls.js can run with this browser's Media Source Extensions and codecs. */
   mse: boolean;
   /** The browser's own player claims HLS (Safari, many TV media stacks). */
   nativeHls: boolean;
@@ -25,13 +25,16 @@ type MediaSourceLike = { isTypeSupported?: (type: string) => boolean; prototype?
 /** Mirror hls.js's own `isSupported()` check without loading hls.js. */
 export function detectMediaSupport(scope: Record<string, unknown> | undefined = typeof window === "undefined" ? undefined : window as unknown as Record<string, unknown>,
   createVideo: () => { canPlayType(type: string): string } | null = () => typeof document === "undefined" ? null : document.createElement("video")): MediaSupport {
-  const source = (scope?.ManagedMediaSource ?? scope?.MediaSource ?? scope?.WebKitMediaSource) as MediaSourceLike | undefined;
-  const buffer = (scope?.SourceBuffer ?? scope?.WebKitSourceBuffer) as { prototype?: Record<string, unknown> } | undefined;
+  const source = (scope?.ManagedMediaSource || scope?.MediaSource || scope?.WebKitMediaSource) as MediaSourceLike | undefined;
+  const buffer = (scope?.SourceBuffer || scope?.WebKitSourceBuffer) as { prototype?: Record<string, unknown> } | undefined;
   let mse = false;
   try {
-    mse = !!source && typeof source.isTypeSupported === "function" &&
-      source.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"') &&
-      (!buffer?.prototype || (typeof buffer.prototype.appendBuffer === "function" && typeof buffer.prototype.remove === "function"));
+    if (typeof source?.isTypeSupported === "function" && (!buffer ||
+        (typeof buffer.prototype?.appendBuffer === "function" && typeof buffer.prototype?.remove === "function"))) {
+      mse = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=av01.0.01M.08",
+        "video/mp4;codecs=vp09.00.50.08", "audio/mp4;codecs=mp4a.40.2", "audio/mp4;codecs=fLaC"]
+        .some((type) => source.isTypeSupported?.(type));
+    }
   } catch { mse = false; }
   let nativeHls = false;
   try {

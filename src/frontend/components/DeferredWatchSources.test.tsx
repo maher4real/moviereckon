@@ -133,7 +133,7 @@ describe("watch source popup", () => {
     const servers = screen.getByRole("list", { name: "Watch servers" });
     const highQuality = await within(servers).findByRole("button", { name: "Play Server 1 here · 1080p" });
     const lowQuality = within(servers).getByRole("button", { name: "Play Server 2 here · 720p" });
-    expect(within(servers).getByRole("button", { name: "Play Server 8 here" })).toBeInTheDocument();
+    expect(within(servers).getByRole("link", { name: "Open Server 8 in a new tab" }).closest("li")).toHaveTextContent("Ad-supported");
     expect(screen.queryByRole("button", { name: /Play best/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("videojs-player")).not.toBeInTheDocument();
     fireEvent.click(lowQuality);
@@ -188,6 +188,30 @@ describe("watch source popup", () => {
     expect(await screen.findByText(fallback)).toBeInTheDocument();
     expect(screen.getByText(/switched to another verified source/)).toBeInTheDocument();
     expect(mocks.resolve.mock.calls.map((call) => call[1])).toEqual(["first", "first", "second"]);
+  });
+
+  it("keeps a checked quality available when the selected server cannot refresh", async () => {
+    const first = "https://media.example/1080.m3u8";
+    const other = "https://media.example/720.m3u8";
+    const movie = { ...populated, contentId: 424, sources: [{ ...populated.sources[0], links: [link] }] };
+    mocks.read.mockResolvedValue(movie);
+    mocks.search.mockResolvedValue({ ...result, status: "imported", content: movie });
+    mocks.check.mockResolvedValue([{
+      linkId: link.id, url: link.url, available: true, playable: true, checkedAt: new Date().toISOString(),
+      validUntil: new Date(Date.now() + 120_000).toISOString(), downloads: [],
+      playbackSources: [
+        { url: first, format: "hls", label: "1080p" },
+        { url: other, format: "hls", label: "720p" },
+      ],
+    }]);
+    mocks.resolve.mockRejectedValueOnce(new Error("Provider unavailable"));
+    render(view(movie.contentId));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /Play Server \d+ here · 1080p/ }));
+    expect(await screen.findByTestId("videojs-player")).toHaveTextContent(first);
+    fireEvent.click(screen.getByRole("button", { name: "Simulate playback error" }));
+    expect(await screen.findByText(other)).toBeInTheDocument();
+    expect(mocks.resolve).toHaveBeenCalledOnce();
   });
 
   it("prefetches the next episode while one plays, then starts it from Next episode", async () => {
@@ -246,25 +270,24 @@ describe("watch source popup", () => {
     expect(screen.queryByText("vidrock.net")).not.toBeInTheDocument();
   });
 
-  it("plays a supported numbered server inline and closes its frame when changing episodes or tabs", async () => {
+  it("keeps ad-opening servers outside the Watch panel with exact episode links", async () => {
     render(<QueryClientProvider client={client}><DeferredWatchSources contentId={42009} title="Black Mirror" contentType="tv"
       variant="episode" season={1} episode={1} seasonGuide={[{ season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Watch episode 1" }));
-    const play = await screen.findByRole("button", { name: "Play Server 6 here" });
-    expect(screen.queryByTitle("Black Mirror · Server 6")).not.toBeInTheDocument();
-    fireEvent.click(play);
-    const first = screen.getByTitle("Black Mirror · Server 6");
-    expect(first).toHaveAttribute("src", "https://vaplayer.ru/embed/tv/42009/1/1");
-    expect(screen.queryByText("No verified in-app streams found.")).not.toBeInTheDocument();
-    expect(play).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("link", { name: "Open Server 6 in a new tab" })).toHaveAttribute("href", "https://vaplayer.ru/embed/tv/42009/1/1");
+    const servers = await screen.findByRole("list", { name: "Watch servers" });
+    const first = within(servers).getByRole("link", { name: "Open Server 6 in a new tab" });
+    const second = within(servers).getByRole("link", { name: "Open Server 12 in a new tab" });
+    expect(first).toHaveAttribute("href", "https://vaplayer.ru/embed/tv/42009/1/1");
+    expect(second).toHaveAttribute("href", "https://vidsrc2.ru/embed/tv/42009/1/1");
+    for (const link of [first, second]) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link.closest("li")).toHaveTextContent("Ad-supported");
+    }
+    expect(within(servers).queryByRole("button", { name: /Play Server (6|12) here/ })).not.toBeInTheDocument();
+    expect(document.querySelector("iframe")).toBeNull();
     fireEvent.click(within(screen.getByRole("group", { name: "Episode" })).getByRole("button", { name: "3" }));
-    expect(first).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Play Server 6 here" }));
-    const third = screen.getByTitle("Black Mirror · Server 6");
-    expect(third).toHaveAttribute("src", "https://vaplayer.ru/embed/tv/42009/1/3");
-    showTab(/Download/);
-    expect(third).not.toBeInTheDocument();
+    expect(within(servers).getByRole("link", { name: "Open Server 6 in a new tab" })).toHaveAttribute("href", "https://vaplayer.ru/embed/tv/42009/1/3");
   });
 
   it("opens Watch on the requested episode and lists episodes before any files are found", async () => {

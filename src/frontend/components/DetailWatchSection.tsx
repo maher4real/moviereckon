@@ -10,9 +10,7 @@ import { cn } from "@/shared/lib/utils";
 import type { ContentWatchSources, ResolvedDownload, WatchSearchScope, WatchSourceLink } from "@/shared/types/watchSources";
 import { Button } from "./ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import AlternateWatchPlayers, { alternateWatchUrls } from "./AlternateWatchPlayers";
-import EmbeddedWatchPlayer from "./EmbeddedWatchPlayer";
-import { canEmbedWatchPlayer } from "@/shared/lib/watchEmbeds";
+import AlternateWatchPlayers, { alternateWatchUrls, watchPlayerOpensAds } from "./AlternateWatchPlayers";
 import InlineWatchOption, { playableFiles, type InlinePlayback } from "./InlineWatchOption";
 import { prewarmWatchLinks, useWorkingWatchLinks } from "@/frontend/hooks/useWorkingWatchLinks";
 import ResolveDownloadButton, { fileSpecs } from "./ResolveDownloadButton";
@@ -71,13 +69,12 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
   const client = useQueryClient();
   const saved = useWatchSources(contentId, contentType);
   const [activePlayer, setActivePlayer] = useState<InlinePlayback | null>(null);
-  const [activeEmbedUrl, setActiveEmbedUrl] = useState<string | null>(null);
   const [tab, setTab] = useState<string>("watch");
   const [tv] = useState(() => isTvBrowser());
   const root = useRef<HTMLDivElement>(null);
   const playerPanel = useRef<HTMLDivElement>(null);
-  const playInline = (selection: InlinePlayback) => { setActiveEmbedUrl(null); setPendingScope(null); setActivePlayer(selection); };
-  const closePlayer = () => { setActiveEmbedUrl(null); setActivePlayer(null); };
+  const playInline = (selection: InlinePlayback) => { setPendingScope(null); setActivePlayer(selection); };
+  const closePlayer = () => { setActivePlayer(null); };
   const playButton = (selection: InlinePlayback, server: number, quality?: string | null) =>
     <Button type="button" className="min-h-11 gap-2 px-5" onClick={() => playInline(selection)}
       aria-label={`Play Server ${server} here${quality ? ` · ${quality}` : ""}`}
@@ -242,7 +239,6 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
   const alternateServers = alternateWatchUrls(alternateProps).map((url, index) => ({
     url, server: watch.length + directoryWatch.length + index + 1,
   }));
-  const activeEmbed = alternateServers.find(({ url }) => url === activeEmbedUrl);
   const downloads = confirmed.filter((link) => isResolvableDownload(link) || isDirectFileLink(link.url));
   const readyCount = confirmed.length + directoryFiles.length;
   const busy = working.isChecking || search.isFetching || directory.isFetching;
@@ -304,7 +300,6 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
         </TabsTrigger>)}
       </TabsList>
       <TabsContent value="watch" className="mt-4">
-        {activeEmbed && <EmbeddedWatchPlayer key={activeEmbed.url} embed={activeEmbed} title={title} onClose={closePlayer} />}
         {activePlayer && <div ref={playerPanel} className="mb-4 scroll-mt-24 space-y-2">
           <InlineWatchOption key={activePlayer.key} title={title} selected={activePlayer} alternatives={playbackOptions} onClose={closePlayer}
             progressKey={`${contentType}:${contentId}:${activePlayer.scope}`}
@@ -336,18 +331,14 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
             </WatchSourceCard>;
           })}
           {alternateServers.map(({ url, server }) => {
-            const inline = canEmbedWatchPlayer(url);
             return <WatchSourceCard key={url} server={server}>
               <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                <span className="text-muted-foreground">{inline ? "Quality in player" : "Quality on source site"}</span>
-                {inline ? <Button type="button" aria-label={`Play Server ${server} here`} aria-pressed={activeEmbedUrl === url}
-                  onClick={() => { setActivePlayer(null); setPendingScope(null); setActiveEmbedUrl(url); }}>
-                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />Play here
-                </Button> : <Button variant="outline" asChild>
+                <WatchSpecChips specs={watchPlayerOpensAds(url) ? ["Quality on source site", "Ad-supported"] : ["Quality on source site"]} />
+                <Button variant="outline" asChild>
                   <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label={`Open Server ${server} in a new tab`}>
                     Open in new tab<ExternalLink className="h-4 w-4" aria-hidden="true" />
                   </a>
-                </Button>}
+                </Button>
               </div>
             </WatchSourceCard>;
           })}

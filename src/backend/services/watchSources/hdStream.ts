@@ -109,7 +109,7 @@ export async function resolveHdStreamMedia(candidates: DirectMediaSource[], requ
         for (let offset = 0; offset <= Math.min(940, bytes.length - 377); offset++) {
           if (bytes[offset] === 0x47 && bytes[offset + 188] === 0x47 && bytes[offset + 376] === 0x47) {
             return { url: choice.url.href, format: "hls", label: choice.label,
-              referrerPolicy: "no-referrer", hlsPlaylist: media.text, nativePlayback: true };
+              referrerPolicy: "no-referrer", hlsPlaylist: media.text, ...(offset === 0 ? { nativePlayback: true } : {}) };
           }
         }
       } catch { /* Preserve independently working qualities. */ }

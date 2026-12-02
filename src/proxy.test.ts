@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildContentSecurityPolicy } from "./proxy";
 
 describe("nonce CSP", () => {
-  it("allows HTTPS media and only the configured watch player frames", () => {
+  it("allows direct HTTPS media and keeps ad-opening watch players out of frames", () => {
     const policy = buildContentSecurityPolicy("media-nonce", false);
     expect(policy).toContain("connect-src 'self' https: blob:;");
     expect(policy).toContain("media-src 'self' https: blob:;");
     expect(policy).toContain("worker-src 'self' blob:;");
     expect(policy).toContain("script-src 'self' 'nonce-media-nonce' 'strict-dynamic' https://challenges.cloudflare.com;");
-    expect(policy).toMatch(/frame-src [^;]*https:\/\/vaplayer\.ru [^;]*https:\/\/vidsrc2\.ru;/);
+    expect(policy).not.toMatch(/frame-src [^;]*(?:vaplayer\.ru|vidsrc2\.ru)/);
     expect(policy).toContain("frame-ancestors 'none';");
     expect(policy).not.toContain("frame-src https:;");
     expect(policy).not.toContain("'unsafe-eval'");

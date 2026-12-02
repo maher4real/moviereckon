@@ -40,7 +40,8 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
   /** The sources' own players, offered when no stream plays inside the app. */
   external?: Array<{ href: string; label: string }>;
 }) {
-  const [attempt, setAttempt] = useState({ option: selected, run: 0, refreshed: false, version: 0, excluded: [] as string[], retryUrl: undefined as string | undefined });
+  const [attempt, setAttempt] = useState({ option: selected, run: 0, refreshed: false, version: 0,
+    excluded: [] as string[], retryUrl: undefined as string | undefined, backup: [] as DirectMediaSource[] });
   const [exhausted, setExhausted] = useState(false);
   // What this browser can play: TV browsers without Media Source Extensions get
   // native HLS where a stream allows it, and skip the rest straight away.
@@ -56,7 +57,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
   if (position.current === null) position.current = { time: resume?.time ?? 0, paused: false, ...playerPrefs() };
   const [upNext, setUpNext] = useState<number | null>(null);
   const [switched, setSwitched] = useState(0);
-  const { option, refreshed, retryUrl, run, version, excluded } = attempt;
+  const { option, refreshed, retryUrl, run, version, excluded, backup } = attempt;
 
   const resolved = useQuery({
     queryKey: ["in-app-playback", option.key, option.saved, refreshed, run],
@@ -65,10 +66,17 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
       let sources = option.files ?? [];
       if (saved && (refreshed || !option.files)) {
         const identity = { contentId: saved.contentId, contentType: saved.contentType };
-        sources = saved.download ? playableFiles(await resolveDownloadLink(identity, saved.linkId, signal)) :
-          await resolveWatchLink(identity, saved.linkId, signal, true);
+        try {
+          sources = saved.download ? playableFiles(await resolveDownloadLink(identity, saved.linkId, signal)) :
+            await resolveWatchLink(identity, saved.linkId, signal, true);
+        } catch (error) {
+          if (signal.aborted || !backup.length) throw error;
+          sources = [];
+        }
       }
-      return sources.filter((source) => !source.expiresAt || Date.parse(source.expiresAt) > Date.now() + 5_000);
+      const cutoff = Date.now() + 5_000;
+      const fresh = [...sources, ...backup].filter((source) => !source.expiresAt || Date.parse(source.expiresAt) > cutoff);
+      return fresh.filter((source, index) => fresh.findIndex((candidate) => candidate.url === source.url) === index);
     },
     staleTime: Infinity,
     gcTime: 0,
@@ -87,7 +95,8 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
     const rejected = failedUrl ? [...excluded, failedUrl] : excluded;
     const expiredFile = !failedUrl && resolved.isSuccess && !resolved.data.length && !!option.files?.length;
     if (option.saved && !refreshed && (failedUrl || expiredFile)) {
-      setAttempt({ ...attempt, refreshed: true, excluded: rejected, retryUrl: failedUrl, version: version + 1 });
+      const backup = sources.filter((source) => source.url !== failedUrl);
+      setAttempt({ ...attempt, refreshed: true, excluded: rejected, retryUrl: failedUrl, backup, version: version + 1 });
       return;
     }
     if (failedUrl && sources.some((source) => source.url !== failedUrl)) {
@@ -101,7 +110,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
     ).sort((a, b) => (scores.get(b.host ?? "") ?? 0.5) - (scores.get(a.host ?? "") ?? 0.5))[0];
     if (next) {
       attemptedOptions.current.add(next.key);
-      setAttempt({ option: next, run, refreshed: false, excluded: rejected, retryUrl: undefined, version: version + 1 });
+      setAttempt({ option: next, run, refreshed: false, excluded: rejected, retryUrl: undefined, backup: [], version: version + 1 });
       setSwitched((count) => count + 1);
     } else {
       setExhausted(true);
@@ -137,7 +146,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
         Open in source player{external.length > 1 ? ` · ${item.label}` : ""}</a>)}</div>}
       <Button type="button" variant="outline" onClick={() => {
         attemptedOptions.current = new Set([selected.key]);
-        setAttempt({ option: selected, run: run + 1, refreshed: !!selected.saved, excluded: [], retryUrl: undefined, version: version + 1 });
+        setAttempt({ option: selected, run: run + 1, refreshed: !!selected.saved, excluded: [], retryUrl: undefined, backup: [], version: version + 1 });
         setExhausted(false);
         setBrowserLimited(false);
         setMediaFailed(false);

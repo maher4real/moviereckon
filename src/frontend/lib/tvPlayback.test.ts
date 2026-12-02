@@ -32,7 +32,11 @@ describe("media support", () => {
     expect(detectMediaSupport({ MediaSource: supported, SourceBuffer: buffer }, video(""))).toEqual({ mse: true, nativeHls: false });
     expect(detectMediaSupport({ ManagedMediaSource: supported }, video("maybe"))).toEqual({ mse: true, nativeHls: true });
   });
-  it("reports no MSE when it is missing, rejects H.264 or has a broken SourceBuffer", () => {
+  it("accepts browsers that support hls.js codecs without supporting H.264", () => {
+    const source = { isTypeSupported: (type: string) => type.includes("vp09") };
+    expect(detectMediaSupport({ MediaSource: source }, video("")).mse).toBe(true);
+  });
+  it("reports no MSE when it is missing, rejects all supported codecs or has a broken SourceBuffer", () => {
     expect(detectMediaSupport({}, video("probably"))).toEqual({ mse: false, nativeHls: true });
     expect(detectMediaSupport({ MediaSource: { isTypeSupported: () => false } }, video(""))).toEqual({ mse: false, nativeHls: false });
     expect(detectMediaSupport({ MediaSource: { isTypeSupported: () => true }, SourceBuffer: { prototype: {} } }, () => null).mse).toBe(false);

@@ -34,6 +34,13 @@ describe("HDStream media verification", () => {
   it("rejects an incomplete segment even if it starts with valid MPEG-TS packets", async () => {
     expect(await resolveHdStreamMedia([candidate], provider({ data: bytes().subarray(0, 1024) }))).toEqual([]);
   });
+  it("keeps a segment with a leading prefix off the native HLS path", async () => {
+    const data = new Uint8Array(256 * 1024);
+    data[16] = data[204] = data[392] = 0x47;
+    const streams = await resolveHdStreamMedia([candidate], provider({ data }));
+    expect(streams).toEqual([expect.objectContaining({ hlsPlaylist: mediaText })]);
+    expect(streams[0]).not.toHaveProperty("nativePlayback");
+  });
   it("drops a broken mirror while preserving the independently verified stream", async () => {
     const request = provider();
     expect(await resolveHdStreamMedia([candidate, { ...candidate, url: "https://video123.mediaveltrino.online/movie/master.txt" }], request)).toHaveLength(1);

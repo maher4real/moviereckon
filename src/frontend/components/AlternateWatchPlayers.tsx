@@ -11,6 +11,11 @@ interface Props {
   episode: string;
 }
 
+/** These provider players can open ad tabs during playback. */
+export function watchPlayerOpensAds(url: string) {
+  return url.startsWith("https://vaplayer.ru/embed/") || url.startsWith("https://vidsrc2.ru/embed/");
+}
+
 export function alternateWatchUrls({ id, type, season, episode, title }: Pick<Props, "id" | "type" | "season" | "episode" | "title">) {
   if (type === "tv" && (season === "all" || episode === "all")) return [];
   const path = type === "movie" ? `movie/${id}` : `tv/${id}/${season}/${episode}`;
