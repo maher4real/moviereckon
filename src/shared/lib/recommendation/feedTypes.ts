@@ -1,4 +1,4 @@
-import type { Movie, TVShow } from "@/shared/lib/tmdb";
+import type { Movie, TVShow } from "@/shared/types/tmdb";
 
 export type ContentType = "movie" | "tv";
 export type FeedState = "ready" | "retryable" | "exhausted";

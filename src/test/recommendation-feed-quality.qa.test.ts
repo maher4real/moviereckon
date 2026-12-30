@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeTmdbItem, type UnifiedContentItem } from "@/shared/lib/recommendation";
 import { buildTasteProfile } from "@/shared/lib/recommendation/taste";
-import { passesQualityFloor, rankCandidatesForTaste, scoreCandidate } from "@/backend/api/_handlers/user/recommendations-v2";
+import { passesQualityFloor, rankCandidatesForTaste, scoreCandidate } from "@/backend/api/handlers/user/recommendations-v2";
 import { balanceLanguageMix, hardFilter } from "@/shared/lib/recommendation/feedRanking";
-import { buildExploreInterests } from "@/backend/services/recommendationSources";
+import { buildExploreInterests } from "@/backend/services/recommendations/recommendationSources";
 import { NOW, TRUE_GENRES, buildCatalogue, eventsFromItems, precisionAt } from "./helpers/coldStartFixture";
 
-vi.mock("@/backend/api/lib/mongodb", () => ({ connectToDatabase: vi.fn() }));
-vi.mock("@/backend/api/lib/auth", () => ({ getUserFromRequest: vi.fn() }));
-vi.mock("@/backend/services/tmdbServer", () => ({ discoverServerMovies: vi.fn(), discoverServerTVShows: vi.fn() }));
+vi.mock("@/backend/database/mongodb", () => ({ connectToDatabase: vi.fn() }));
+vi.mock("@/backend/services/auth/auth", () => ({ getUserFromRequest: vi.fn() }));
+vi.mock("@/backend/providers/tmdb/tmdbServer", () => ({ discoverServerMovies: vi.fn(), discoverServerTVShows: vi.fn() }));
 
 function movie(overrides: Record<string, unknown>): UnifiedContentItem {
   const item = normalizeTmdbItem(

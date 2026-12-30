@@ -1,4 +1,4 @@
-import { loadMeterSources } from "@/backend/services/meterSources";
+import { loadMeterSources } from "@/backend/services/ratings/meterSources";
 
 export const runtime = "nodejs";
 

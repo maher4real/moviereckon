@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { getUserFromRequest } from "@/backend/api/lib/auth";
-import { hasAjaxHeader, isTrustedRequestOrigin } from "@/backend/api/lib/cors";
-import { consumeRateLimit } from "@/backend/api/lib/rate-limit";
+import { getUserFromRequest } from "@/backend/services/auth/auth";
+import { hasAjaxHeader, isTrustedRequestOrigin } from "@/backend/middleware/cors";
+import { consumeRateLimit } from "@/backend/middleware/rate-limit";
 import type { VercelRequest } from "@/backend/api/lib/http";
-import { getImporterConfig, sourcePageUrl } from "@/backend/services/watchSources/config";
-import { fetchContentSources, SourceSelectionError } from "@/backend/services/watchSources/contentImport";
+import { getImporterConfig, sourcePageUrl } from "@/backend/services/watch/config";
+import { fetchContentSources, SourceSelectionError } from "@/backend/services/watch/contentImport";
 
-import { searchContentSources } from "@/backend/services/watchSources/search";
+import { searchContentSources } from "@/backend/services/watch/search";
 import type { SourceSearchEvent } from "@/shared/types/watchSources";
 
 export const runtime = "nodejs";

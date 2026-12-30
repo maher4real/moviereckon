@@ -6,22 +6,22 @@
  * /api/user/export, /api/user/account
  */
 import type { VercelRequest, VercelResponse } from "./lib/http";
-import { installGlobalSafeLogging } from "@/shared/lib/safeLogging";
-import watchHistoryHandler from "./_handlers/user/watch-history.js";
-import likedItemsHandler from "./_handlers/user/liked-items.js";
-import watchlistHandler from "./_handlers/user/watchlist.js";
-import preferencesHandler from "./_handlers/user/preferences.js";
-import profileHandler from "./_handlers/user/profile.js";
-import avatarImportHandler from "./_handlers/user/avatar-import.js";
-import avatarUploadHandler from "./_handlers/user/avatar-upload.js";
-import clearHistoryHandler from "./_handlers/user/clear-history.js";
-import commentsHandler from "./_handlers/user/comments.js";
-import feedbackHandler from "./_handlers/user/feedback.js";
-import recommendationsHandler from "./_handlers/user/recommendations.js";
-import recommendationsV2Handler from "./_handlers/user/recommendations-v2.js";
-import tasteHandler from "./_handlers/user/taste.js";
-import aiRecommendationsHandler from "./_handlers/user/ai-recommendations.js";
-import privacyHandler from "./_handlers/user/privacy.js";
+import { installGlobalSafeLogging } from "@/shared/utils/safeLogging";
+import watchHistoryHandler from "@/backend/api/handlers/user/watch-history.js";
+import likedItemsHandler from "@/backend/api/handlers/user/liked-items.js";
+import watchlistHandler from "@/backend/api/handlers/user/watchlist.js";
+import preferencesHandler from "@/backend/api/handlers/user/preferences.js";
+import profileHandler from "@/backend/api/handlers/user/profile.js";
+import avatarImportHandler from "@/backend/api/handlers/user/avatar-import.js";
+import avatarUploadHandler from "@/backend/api/handlers/user/avatar-upload.js";
+import clearHistoryHandler from "@/backend/api/handlers/user/clear-history.js";
+import commentsHandler from "@/backend/api/handlers/user/comments.js";
+import feedbackHandler from "@/backend/api/handlers/user/feedback.js";
+import recommendationsHandler from "@/backend/api/handlers/user/recommendations.js";
+import recommendationsV2Handler from "@/backend/api/handlers/user/recommendations-v2.js";
+import tasteHandler from "@/backend/api/handlers/user/taste.js";
+import aiRecommendationsHandler from "@/backend/api/handlers/user/ai-recommendations.js";
+import privacyHandler from "@/backend/api/handlers/user/privacy.js";
 import {
   applyApiCors,
   applyDefaultSecurityHeaders,
@@ -29,9 +29,9 @@ import {
   hasAjaxHeader,
   isStateChangingMethod,
   isTrustedRequestOrigin,
-} from "./lib/cors.js";
-import { emitSecurityEvent } from "./lib/abuse-telemetry.js";
-import { consumeRateLimit, getClientIp, RateLimitUnavailableError } from "./lib/rate-limit.js";
+} from "@/backend/middleware/cors.js";
+import { emitSecurityEvent } from "@/backend/middleware/abuse-telemetry.js";
+import { consumeRateLimit, getClientIp, RateLimitUnavailableError } from "@/backend/middleware/rate-limit.js";
 
 installGlobalSafeLogging();
 

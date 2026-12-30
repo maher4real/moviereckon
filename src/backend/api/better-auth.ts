@@ -3,18 +3,18 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { toNodeHandler } from "better-auth/node";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { connectToDatabase } from "./lib/mongodb.js";
+import { connectToDatabase } from "@/backend/database/mongodb.js";
 import {
   sendPasswordResetEmail as sendPasswordResetTemplate,
   sendVerificationCodeEmail,
-} from "./lib/email.js";
-import { getConfiguredAuthBaseURL } from "./lib/auth-base-url.js";
+} from "@/backend/services/auth/email.js";
+import { getConfiguredAuthBaseURL } from "@/backend/services/auth/auth-base-url.js";
 import {
   generateVerificationCode,
   VERIFICATION_CODE_LENGTH,
   VERIFICATION_CODE_MAX_ATTEMPTS,
   VERIFICATION_CODE_TTL_SECONDS,
-} from "./lib/email-verification-code.js";
+} from "@/backend/services/auth/email-verification-code.js";
 
 type BetterAuthNodeRequest = Parameters<ReturnType<typeof toNodeHandler>>[0];
 type BetterAuthNodeResponse = Parameters<ReturnType<typeof toNodeHandler>>[1];

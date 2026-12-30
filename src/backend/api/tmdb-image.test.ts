@@ -5,12 +5,12 @@ const consumeRateLimitMock = vi.fn();
 const emitSecurityEventMock = vi.fn();
 const fetchMock = vi.fn();
 
-vi.mock("./lib/rate-limit.js", () => ({
+vi.mock("@/backend/middleware/rate-limit.js", () => ({
   consumeRateLimit: consumeRateLimitMock,
   getClientIp: vi.fn(() => "127.0.0.1"),
 }));
 
-vi.mock("./lib/abuse-telemetry.js", () => ({
+vi.mock("@/backend/middleware/abuse-telemetry.js", () => ({
   emitSecurityEvent: emitSecurityEventMock,
 }));
 

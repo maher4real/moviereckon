@@ -12,10 +12,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }) }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => mocks.navigate, useLocation: () => ({ state: null }) }));
-vi.mock("@/frontend/hooks/useAuth", () => ({ useAuth: () => mocks.auth }));
+vi.mock("@/frontend/features/auth/useAuth", () => ({ useAuth: () => mocks.auth }));
 vi.mock("@/frontend/hooks/useUserData", () => ({ useUserData: () => mocks.userData }));
 vi.mock("@/frontend/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock("@/frontend/components/Header", () => ({ default: () => null }));
+vi.mock("@/frontend/components/layout/Header", () => ({ default: () => null }));
 vi.mock("./ReckonPreferences", () => ({
   PREF_LANGUAGES: [{ code: "hi", label: "Hindi" }],
   PREF_GENRES: [{ id: 35, name: "Comedy" }],

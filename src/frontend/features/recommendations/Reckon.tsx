@@ -8,15 +8,15 @@ import React, {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useRecommendations } from "@/frontend/hooks/useRecommendations";
-import { useAuth } from "@/frontend/hooks/useAuth";
+import { useRecommendations } from "@/frontend/features/recommendations/useRecommendations";
+import { useAuth } from "@/frontend/features/auth/useAuth";
 import { useUserData } from "@/frontend/hooks/useUserData";
 import { Movie, TVShow, getBackdropUrl } from "@/shared/lib/tmdb";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
-import Header from "@/frontend/components/Header";
-import Footer from "@/frontend/components/Footer";
+import * as mongoClient from "@/frontend/api";
+import Header from "@/frontend/components/layout/Header";
+import Footer from "@/frontend/components/layout/Footer";
 import { PosterGridSkeleton } from "@/frontend/components/AppSkeletons";
-import { ContentCard } from "@/frontend/components/ContentCard";
+import { ContentCard } from "@/frontend/components/media/ContentCard";
 import { Button } from "@/frontend/components/ui/button";
 import {
   Select,
@@ -38,12 +38,12 @@ import {
   CalendarDays,
   ArrowRight,
 } from "lucide-react";
-import { cn } from "@/shared/lib/utils";
-import { useLoadMoreOnScroll } from "@/frontend/hooks/useBrowseFeed";
+import { cn } from "@/shared/utils/cn";
+import { useLoadMoreOnScroll } from "@/frontend/features/browse/useBrowseFeed";
 import { GENRE_NAMES, LANGUAGE_LABELS, PREFERENCE_GENRE_IDS } from "@/shared/lib/catalogue";
 import { isReleased } from "@/shared/lib/recommendation/feedRanking";
 import PickTonight from "./PickTonight";
-import MediaImage from "@/frontend/components/MediaImage";
+import MediaImage from "@/frontend/components/media/MediaImage";
 
 type ContentTypeFilter = "all" | "movie" | "tv";
 type RecommendationTypeFilter =

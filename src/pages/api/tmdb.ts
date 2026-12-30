@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import tmdbHandler from "@/backend/api/tmdb";
-import { handleRateLimitUnavailable } from "@/backend/api/lib/rate-limit";
+import { handleRateLimitUnavailable } from "@/backend/middleware/rate-limit";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchSourceDocument } from "@/backend/services/watchSources/http";
+import { fetchSourceDocument } from "@/backend/services/watch/http";
 import { GET } from "./route";
 
-vi.mock("@/backend/services/watchSources/http", () => ({ fetchSourceDocument: vi.fn() }));
+vi.mock("@/backend/services/watch/http", () => ({ fetchSourceDocument: vi.fn() }));
 const fetchCatalog = vi.mocked(fetchSourceDocument);
 const request = () => new Request("https://moviereckon.example/api/watch-sources/catalog?title=Black%20Mirror&year=2011&type=tv");
 const match = { id: 3882, type: "tv", title: "Black Mirror", release_date: "2011-12-04" };

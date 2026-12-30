@@ -14,7 +14,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => mocks.navigate,
 }));
-vi.mock("@/frontend/hooks/useAuth", () => ({
+vi.mock("@/frontend/features/auth/useAuth", () => ({
   useAuth: () => ({
     user: null,
     isLoading: false,
@@ -28,7 +28,7 @@ vi.mock("@/frontend/hooks/useAuth", () => ({
     triggerAuthTransition: vi.fn(),
   }),
 }));
-vi.mock("@/frontend/components/TurnstileCaptcha", () => ({
+vi.mock("@/frontend/features/auth/TurnstileCaptcha", () => ({
   default: ({ onTokenChange, action }: { onTokenChange: (token: string) => void; action: string }) => (
     <button type="button" onClick={() => onTokenChange(`captcha-${action}`)}>
       solve {action} captcha

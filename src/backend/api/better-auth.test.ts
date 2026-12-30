@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("better-auth", () => ({ betterAuth: mocks.betterAuth }));
 vi.mock("better-auth/node", () => ({ toNodeHandler: mocks.toNodeHandler }));
 vi.mock("@better-auth/mongo-adapter", () => ({ mongodbAdapter: mocks.mongodbAdapter }));
-vi.mock("./lib/mongodb.js", () => ({ connectToDatabase: mocks.connectToDatabase }));
-vi.mock("./lib/email.js", () => ({
+vi.mock("@/backend/database/mongodb.js", () => ({ connectToDatabase: mocks.connectToDatabase }));
+vi.mock("@/backend/services/auth/email.js", () => ({
   sendPasswordResetEmail: vi.fn(),
   sendVerificationEmail: vi.fn(),
 }));

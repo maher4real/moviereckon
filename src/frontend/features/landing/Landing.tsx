@@ -23,18 +23,18 @@ import { useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 
 import BrandLogo from "@/frontend/components/BrandLogo";
-import PosterShowcase, { type ShowcaseSlide } from "@/frontend/components/PosterShowcase";
+import PosterShowcase, { type ShowcaseSlide } from "@/frontend/components/media/PosterShowcase";
 import { Button } from "@/frontend/components/ui/button";
 import { Separator } from "@/frontend/components/ui/separator";
-import { useAuth } from "@/frontend/hooks/useAuth";
+import { useAuth } from "@/frontend/features/auth/useAuth";
 import {
   getBollywoodMovies,
   getPosterUrl,
   getTrendingMovies,
   getTrendingTVShows,
 } from "@/shared/lib/tmdb";
-import { TMDB_FALLBACK_POSTERS } from "@/shared/lib/tmdbFallbacks";
-import { cn } from "@/shared/lib/utils";
+import { TMDB_FALLBACK_POSTERS } from "@/shared/constants/tmdbFallbacks";
+import { cn } from "@/shared/utils/cn";
 
 // Every field except id/src/title/eyebrow comes from TMDB and is only present
 // for live data. The built-in fallback posters never carry a rating or blurb,

@@ -1,4 +1,4 @@
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 /**
  * Placeholder block with a light sweep. Decorative: wrap a group of skeletons in

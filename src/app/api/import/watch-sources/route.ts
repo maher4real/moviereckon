@@ -1,9 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { getCatalogConfigs, getImporterConfig, sourcePageUrl } from "@/backend/services/watchSources/config";
-import { previewSourcePages, runSourceImport } from "@/backend/services/watchSources/importer";
-import { recordCatalogOutcome, skippedCatalogs } from "@/backend/services/watchSources/cacheStore";
-import { auditRecentWatchSources } from "@/backend/services/watchSources/audit";
+import { getCatalogConfigs, getImporterConfig, sourcePageUrl } from "@/backend/services/watch/config";
+import { previewSourcePages, runSourceImport } from "@/backend/services/watch/importer";
+import { recordCatalogOutcome, skippedCatalogs } from "@/backend/services/watch/cacheStore";
+import { auditRecentWatchSources } from "@/backend/services/watch/audit";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
-import { useAuth } from "@/frontend/hooks/useAuth";
+import { useAuth } from "@/frontend/features/auth/useAuth";
 import {
   consumeHomeHeroReady,
   HOME_HERO_READY_EVENT,

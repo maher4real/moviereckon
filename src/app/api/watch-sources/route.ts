@@ -1,4 +1,4 @@
-import { lookupContentSources } from "@/backend/services/watchSources/store";
+import { lookupContentSources } from "@/backend/services/watch/store";
 
 export const runtime = "nodejs";
 

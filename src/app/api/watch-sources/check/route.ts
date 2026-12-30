@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { getUserFromRequest } from "@/backend/api/lib/auth";
-import { hasAjaxHeader, isTrustedRequestOrigin } from "@/backend/api/lib/cors";
-import { consumeRateLimit } from "@/backend/api/lib/rate-limit";
+import { getUserFromRequest } from "@/backend/services/auth/auth";
+import { hasAjaxHeader, isTrustedRequestOrigin } from "@/backend/middleware/cors";
+import { consumeRateLimit } from "@/backend/middleware/rate-limit";
 import type { VercelRequest } from "@/backend/api/lib/http";
-import { lookupContentSources } from "@/backend/services/watchSources/store";
-import { checkWatchLink } from "@/backend/services/watchSources/availability";
+import { lookupContentSources } from "@/backend/services/watch/store";
+import { checkWatchLink } from "@/backend/services/watch/availability";
 import type { WatchCheckEvent, WatchLinkCheck } from "@/shared/types/watchSources";
 
 export const runtime = "nodejs";

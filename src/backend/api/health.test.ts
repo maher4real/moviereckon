@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockResponse } from "@/test/mockResponse";
 
 const mocks = vi.hoisted(() => ({ connectToDatabase: vi.fn(), command: vi.fn() }));
-vi.mock("./lib/mongodb.js", () => ({ connectToDatabase: mocks.connectToDatabase }));
-vi.mock("@/shared/lib/safeLogging", () => ({ installGlobalSafeLogging: vi.fn() }));
+vi.mock("@/backend/database/mongodb.js", () => ({ connectToDatabase: mocks.connectToDatabase }));
+vi.mock("@/shared/utils/safeLogging", () => ({ installGlobalSafeLogging: vi.fn() }));
 
 import handler from "./health";
 

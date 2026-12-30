@@ -12,8 +12,8 @@ import {
   useRef,
   ReactNode,
 } from "react";
-import { useAuth } from "./useAuth";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
+import { useAuth } from "@/frontend/features/auth/useAuth";
+import * as mongoClient from "@/frontend/api";
 import { useToast } from "@/frontend/hooks/use-toast";
 import type { Era, Mood, Pace, SeedTitle } from "@/shared/lib/recommendation/preferences";
 

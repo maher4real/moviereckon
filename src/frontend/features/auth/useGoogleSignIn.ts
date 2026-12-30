@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
+import * as mongoClient from "@/frontend/api";
 import { primeStartupSoundFromGesture } from "@/frontend/lib/startupSound";
 import {
   cancelGoogleOneTapPrompt,
   loadGoogleIdentityScript,
-} from "@/frontend/lib/googleIdentity";
+} from "@/frontend/features/auth/googleIdentity";
 
 interface GoogleSignInOptions {
   activeTab: "signin" | "signup";

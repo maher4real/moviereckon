@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getUserFromRequest, userHasRoleAtLeast } from "@/backend/api/lib/auth";
+import { getUserFromRequest, userHasRoleAtLeast } from "@/backend/services/auth/auth";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("X-Content-Type-Options", "nosniff");

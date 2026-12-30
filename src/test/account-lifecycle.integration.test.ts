@@ -2,8 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MongoClient, ObjectId, type Db } from "mongodb";
 import { randomUUID } from "node:crypto";
-import { loadRecommendationTaste } from "@/backend/services/recommendationTaste";
-import { deleteUserAccount, exportUserData } from "@/backend/services/userPrivacy";
+import { loadRecommendationTaste } from "@/backend/services/recommendations/recommendationTaste";
+import { deleteUserAccount, exportUserData } from "@/backend/services/account/userPrivacy";
 
 const enabled = process.env.MOVIERECKON_RUN_DB_QA === "1";
 const runId = randomUUID().replaceAll("-", "");

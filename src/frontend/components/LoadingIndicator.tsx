@@ -1,5 +1,5 @@
 import { LoaderCircle } from "lucide-react";
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 export default function LoadingIndicator({ label, className, large = false }: { label: string; className?: string; large?: boolean }) {
   return <div role="status" aria-live="polite" className={cn("flex items-center gap-3 text-sm text-muted-foreground", className)}>

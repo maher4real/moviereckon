@@ -3,7 +3,7 @@ import { ArrowLeft, LoaderCircle, MailCheck } from "lucide-react";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
 import { Label } from "@/frontend/components/ui/label";
-import type { VerifyCodeErrorCode } from "@/frontend/lib/mongodbClient";
+import type { VerifyCodeErrorCode } from "@/frontend/api";
 import { FieldError } from "./AuthParts";
 
 export type EmailCodeStepProps = {

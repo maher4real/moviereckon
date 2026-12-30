@@ -15,17 +15,17 @@ const mocks = vi.hoisted(() => ({
   googleOneTap: vi.fn(),
 }));
 
-vi.mock("./_handlers/auth/login.js", () => ({ default: mocks.legacyLogin }));
-vi.mock("./_handlers/auth/refresh.js", () => ({ default: mocks.legacyRefresh }));
-vi.mock("./_handlers/auth/me.js", () => ({ default: mocks.legacyMe }));
-vi.mock("./_handlers/auth/logout.js", () => ({ default: mocks.legacyLogout }));
-vi.mock("./_handlers/auth/google-start.js", () => ({ default: mocks.googleStart }));
-vi.mock("./_handlers/auth/google-callback.js", () => ({ default: mocks.googleCallback }));
-vi.mock("./_handlers/auth/google-one-tap.js", () => ({ default: mocks.googleOneTap }));
+vi.mock("@/backend/api/handlers/auth/login.js", () => ({ default: mocks.legacyLogin }));
+vi.mock("@/backend/api/handlers/auth/refresh.js", () => ({ default: mocks.legacyRefresh }));
+vi.mock("@/backend/api/handlers/auth/me.js", () => ({ default: mocks.legacyMe }));
+vi.mock("@/backend/api/handlers/auth/logout.js", () => ({ default: mocks.legacyLogout }));
+vi.mock("@/backend/api/handlers/auth/google-start.js", () => ({ default: mocks.googleStart }));
+vi.mock("@/backend/api/handlers/auth/google-callback.js", () => ({ default: mocks.googleCallback }));
+vi.mock("@/backend/api/handlers/auth/google-one-tap.js", () => ({ default: mocks.googleOneTap }));
 
-vi.mock("./_handlers/auth/availability.js", () => ({ default: vi.fn() }));
-vi.mock("./_handlers/auth/resend-verification.js", () => ({ default: mocks.resendVerification }));
-vi.mock("./lib/email-verification-service.js", () => ({
+vi.mock("@/backend/api/handlers/auth/availability.js", () => ({ default: vi.fn() }));
+vi.mock("@/backend/api/handlers/auth/resend-verification.js", () => ({ default: mocks.resendVerification }));
+vi.mock("@/backend/services/auth/email-verification-service.js", () => ({
   findEmailAccount: mocks.findEmailAccount,
   sendEmailVerificationCode: mocks.sendEmailVerificationCode,
   deleteUnverifiedAccount: mocks.deleteUnverifiedAccount,
@@ -36,13 +36,13 @@ vi.mock("./lib/email-verification-service.js", () => ({
     message: `Real send failure: ${error.message}`,
   })),
 }));
-vi.mock("./lib/request-rate-limit.js", () => ({
+vi.mock("@/backend/middleware/request-rate-limit.js", () => ({
   enforceRequestRateLimit: vi.fn(async () => false),
   hashRateLimitValue: vi.fn((value: string) => value),
 }));
-vi.mock("./_handlers/auth/forgot-password.js", () => ({ default: vi.fn() }));
-vi.mock("./_handlers/auth/reset-password.js", () => ({ default: vi.fn() }));
-vi.mock("./lib/cors.js", () => ({
+vi.mock("@/backend/api/handlers/auth/forgot-password.js", () => ({ default: vi.fn() }));
+vi.mock("@/backend/api/handlers/auth/reset-password.js", () => ({ default: vi.fn() }));
+vi.mock("@/backend/middleware/cors.js", () => ({
   applyApiCors: vi.fn(() => ({ originAllowed: true })),
   applyDefaultSecurityHeaders: vi.fn(),
   applyNoStoreHeaders: vi.fn(),
@@ -50,19 +50,19 @@ vi.mock("./lib/cors.js", () => ({
   isStateChangingMethod: vi.fn((method: string) => method !== "GET"),
   isTrustedRequestOrigin: vi.fn(() => true),
 }));
-vi.mock("./lib/rate-limit.js", () => ({
+vi.mock("@/backend/middleware/rate-limit.js", () => ({
   RateLimitUnavailableError: class RateLimitUnavailableError extends Error {},
   consumeRateLimit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0, source: "local" })),
   getClientIp: vi.fn(() => "127.0.0.1"),
 }));
-vi.mock("./lib/abuse-telemetry.js", () => ({ emitSecurityEvent: vi.fn() }));
-vi.mock("./lib/auth.js", () => ({ normalizeUserRole: vi.fn((role: string) => role || "user") }));
-vi.mock("./lib/auth-forwarding-policy.js", () => ({
+vi.mock("@/backend/middleware/abuse-telemetry.js", () => ({ emitSecurityEvent: vi.fn() }));
+vi.mock("@/backend/services/auth/auth.js", () => ({ normalizeUserRole: vi.fn((role: string) => role || "user") }));
+vi.mock("@/backend/services/auth/auth-forwarding-policy.js", () => ({
   enforceLoginForwardingPolicy: vi.fn(async (_req, _res) => ({ email: "a@example.test", password: "Password123" })),
   enforceRegistrationForwardingPolicy: vi.fn(async (_req, _res) => ({ email: "a@example.test", password: "Password123", username: "alice" })),
 }));
-vi.mock("./lib/auth-base-url.js", () => ({ getConfiguredAuthBaseURL: vi.fn(() => "https://auth.example.test") }));
-vi.mock("@/shared/lib/safeLogging", () => ({ installGlobalSafeLogging: vi.fn() }));
+vi.mock("@/backend/services/auth/auth-base-url.js", () => ({ getConfiguredAuthBaseURL: vi.fn(() => "https://auth.example.test") }));
+vi.mock("@/shared/utils/safeLogging", () => ({ installGlobalSafeLogging: vi.fn() }));
 
 import handler from "./auth";
 import { createMockResponse } from "@/test/mockResponse";

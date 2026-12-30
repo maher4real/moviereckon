@@ -1,7 +1,7 @@
 import type { ComponentProps, ElementType, ReactNode } from "react";
 import { Bookmark, CircleAlert, MonitorPlay, Sparkles } from "lucide-react";
-import MediaImage from "@/frontend/components/MediaImage";
-import PosterShowcase, { type ShowcaseSlide } from "@/frontend/components/PosterShowcase";
+import MediaImage from "@/frontend/components/media/MediaImage";
+import PosterShowcase, { type ShowcaseSlide } from "@/frontend/components/media/PosterShowcase";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
 import { Label } from "@/frontend/components/ui/label";

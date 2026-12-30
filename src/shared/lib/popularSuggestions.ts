@@ -1,4 +1,4 @@
-import type { Movie, TVShow } from "@/shared/lib/tmdb";
+import type { Movie, TVShow } from "@/shared/types/tmdb";
 
 export const POPULAR_SUGGESTIONS_QUERY_KEY = ["search-popular-suggestions"] as const;
 

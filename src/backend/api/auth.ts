@@ -7,22 +7,22 @@
  * /api/auth/forgot-password, /api/auth/reset-password
  */
 import type { VercelRequest, VercelResponse } from "./lib/http";
-import { installGlobalSafeLogging } from "@/shared/lib/safeLogging";
-import availabilityHandler from "./_handlers/auth/availability.js";
-import loginHandler from "./_handlers/auth/login.js";
-import refreshHandler from "./_handlers/auth/refresh.js";
-import meHandler from "./_handlers/auth/me.js";
-import logoutHandler from "./_handlers/auth/logout.js";
-import googleStartHandler from "./_handlers/auth/google-start.js";
-import googleCallbackHandler from "./_handlers/auth/google-callback.js";
-import googleOneTapHandler from "./_handlers/auth/google-one-tap.js";
-import resendVerificationHandler from "./_handlers/auth/resend-verification.js";
+import { installGlobalSafeLogging } from "@/shared/utils/safeLogging";
+import availabilityHandler from "@/backend/api/handlers/auth/availability.js";
+import loginHandler from "@/backend/api/handlers/auth/login.js";
+import refreshHandler from "@/backend/api/handlers/auth/refresh.js";
+import meHandler from "@/backend/api/handlers/auth/me.js";
+import logoutHandler from "@/backend/api/handlers/auth/logout.js";
+import googleStartHandler from "@/backend/api/handlers/auth/google-start.js";
+import googleCallbackHandler from "@/backend/api/handlers/auth/google-callback.js";
+import googleOneTapHandler from "@/backend/api/handlers/auth/google-one-tap.js";
+import resendVerificationHandler from "@/backend/api/handlers/auth/resend-verification.js";
 import {
   buildVerificationStep,
   deliverVerificationCode,
-} from "./_handlers/auth/verification-code-delivery.js";
-import forgotPasswordHandler from "./_handlers/auth/forgot-password.js";
-import resetPasswordHandler from "./_handlers/auth/reset-password.js";
+} from "@/backend/api/handlers/auth/verification-code-delivery.js";
+import forgotPasswordHandler from "@/backend/api/handlers/auth/forgot-password.js";
+import resetPasswordHandler from "@/backend/api/handlers/auth/reset-password.js";
 import {
   applyApiCors,
   applyDefaultSecurityHeaders,
@@ -30,23 +30,23 @@ import {
   hasAjaxHeader,
   isStateChangingMethod,
   isTrustedRequestOrigin,
-} from "./lib/cors.js";
-import { emitSecurityEvent } from "./lib/abuse-telemetry.js";
-import { consumeRateLimit, getClientIp, RateLimitUnavailableError } from "./lib/rate-limit.js";
-import { normalizeUserRole } from "./lib/auth.js";
-import { getConfiguredAuthBaseURL } from "./lib/auth-base-url.js";
+} from "@/backend/middleware/cors.js";
+import { emitSecurityEvent } from "@/backend/middleware/abuse-telemetry.js";
+import { consumeRateLimit, getClientIp, RateLimitUnavailableError } from "@/backend/middleware/rate-limit.js";
+import { normalizeUserRole } from "@/backend/services/auth/auth.js";
+import { getConfiguredAuthBaseURL } from "@/backend/services/auth/auth-base-url.js";
 import {
   enforceLoginForwardingPolicy,
   enforceRegistrationForwardingPolicy,
-} from "./lib/auth-forwarding-policy.js";
+} from "@/backend/services/auth/auth-forwarding-policy.js";
 import {
   deleteUnverifiedAccount,
   findEmailAccount,
   verifyEmailCode,
-} from "./lib/email-verification-service.js";
-import { normalizeVerificationCode } from "./lib/email-verification-code.js";
+} from "@/backend/services/auth/email-verification-service.js";
+import { normalizeVerificationCode } from "@/backend/services/auth/email-verification-code.js";
 import { sanitizeEmailAddress } from "./lib/input.js";
-import { enforceRequestRateLimit, hashRateLimitValue } from "./lib/request-rate-limit.js";
+import { enforceRequestRateLimit, hashRateLimitValue } from "@/backend/middleware/request-rate-limit.js";
 
 installGlobalSafeLogging();
 

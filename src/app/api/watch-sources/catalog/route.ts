@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { fetchSourceDocument } from "@/backend/services/watchSources/http";
-import { normalizeSourceTitle } from "@/backend/services/watchSources/parser";
+import { fetchSourceDocument } from "@/backend/services/watch/http";
+import { normalizeSourceTitle } from "@/backend/services/watch/parser";
 
 const searchInput = z.object({
   title: z.string().trim().min(1).max(160),

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ShowcaseSlide } from "@/frontend/components/PosterShowcase";
+import type { ShowcaseSlide } from "@/frontend/components/media/PosterShowcase";
 import {
   getBackdropUrl,
   getBollywoodMovies,
@@ -8,7 +8,7 @@ import {
   getTrendingMovies,
   getTrendingTVShows,
 } from "@/shared/lib/tmdb";
-import { TMDB_FALLBACK_POSTERS } from "@/shared/lib/tmdbFallbacks";
+import { TMDB_FALLBACK_POSTERS } from "@/shared/constants/tmdbFallbacks";
 
 const STALE_TIME = 1000 * 60 * 10;
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ComponentProps } from "react";
 import { GlassCard } from "react-glass-ui";
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 type LiquidGlassCardProps = ComponentProps<typeof GlassCard>;
 

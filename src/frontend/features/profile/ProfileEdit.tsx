@@ -1,15 +1,15 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import Footer from "@/frontend/components/Footer";
-import Header from "@/frontend/components/Header";
+import Footer from "@/frontend/components/layout/Footer";
+import Header from "@/frontend/components/layout/Header";
 import { Avatar, AvatarFallback, AvatarImage } from "@/frontend/components/ui/avatar";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
 import { Label } from "@/frontend/components/ui/label";
-import { useAuth } from "@/frontend/hooks/useAuth";
+import { useAuth } from "@/frontend/features/auth/useAuth";
 import { useToast } from "@/frontend/hooks/use-toast";
-import { importAvatarFromUrl, uploadAvatarAsset } from "@/frontend/lib/mongodbClient";
+import { importAvatarFromUrl, uploadAvatarAsset } from "@/frontend/api";
 import {
   createDefaultAvatarDataUrl,
   compressAvatarImage,
@@ -21,8 +21,8 @@ import {
   normalizeAvatarValue,
   PROFILE_MAX_AVATAR_FILE_SIZE_BYTES,
   USERNAME_REGEX,
-} from "@/frontend/lib/profileEditor";
-import { cn } from "@/shared/lib/utils";
+} from "@/frontend/features/profile/profileEditor";
+import { cn } from "@/shared/utils/cn";
 import { ArrowLeft, Camera, Check, UserRound } from "lucide-react";
 
 export default function ProfileEdit() {

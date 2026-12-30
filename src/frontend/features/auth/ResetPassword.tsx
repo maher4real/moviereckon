@@ -8,12 +8,12 @@ import {
   LoaderCircle,
   Lock,
 } from "lucide-react";
-import AuthScreenShell from "@/frontend/components/AuthScreenShell";
+import AuthScreenShell from "@/frontend/features/auth/AuthScreenShell";
 import { Alert, AlertDescription, AlertTitle } from "@/frontend/components/ui/alert";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
 import { Label } from "@/frontend/components/ui/label";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
+import * as mongoClient from "@/frontend/api";
 import { signupPasswordSchema } from "@/shared/lib/authValidation";
 
 export default function ResetPassword() {

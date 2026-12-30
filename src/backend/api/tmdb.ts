@@ -3,16 +3,16 @@
  * Server-side TMDB proxy to avoid client-side provider key exposure.
  */
 import type { VercelRequest, VercelResponse } from "./lib/http";
-import { installGlobalSafeLogging } from "@/shared/lib/safeLogging";
+import { installGlobalSafeLogging } from "@/shared/utils/safeLogging";
 import { applyReleasedOnlyPolicy, withReleasedOnlyParams } from "@/shared/lib/releaseFilter";
 import {
   applyApiCors,
   applyDefaultSecurityHeaders,
   hasAjaxHeader,
   isTrustedRequestOrigin,
-} from "./lib/cors.js";
-import { emitSecurityEvent } from "./lib/abuse-telemetry.js";
-import { consumeRateLimit, getClientIp, RateLimitUnavailableError } from "./lib/rate-limit.js";
+} from "@/backend/middleware/cors.js";
+import { emitSecurityEvent } from "@/backend/middleware/abuse-telemetry.js";
+import { consumeRateLimit, getClientIp, RateLimitUnavailableError } from "@/backend/middleware/rate-limit.js";
 
 installGlobalSafeLogging();
 

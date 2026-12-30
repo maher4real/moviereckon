@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Movie, TVShow } from "@/shared/lib/tmdb";
+import type { Movie, TVShow } from "@/shared/types/tmdb";
 import { buildTodaysPicks, pickKey, type PickCandidate } from "./todaysPicks";
 
 const NOW = Date.parse("2026-10-17T12:00:00Z");

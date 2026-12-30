@@ -1,9 +1,9 @@
 import { memo, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import Footer from "@/frontend/components/Footer";
-import Header from "@/frontend/components/Header";
+import Footer from "@/frontend/components/layout/Footer";
+import Header from "@/frontend/components/layout/Header";
 import { ProfileSkeleton } from "@/frontend/components/PageSkeletons";
-import MediaImage from "@/frontend/components/MediaImage";
+import MediaImage from "@/frontend/components/media/MediaImage";
 import { Avatar, AvatarFallback, AvatarImage } from "@/frontend/components/ui/avatar";
 import {
   AlertDialog,
@@ -17,11 +17,11 @@ import {
 } from "@/frontend/components/ui/alert-dialog";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
-import { useAuth } from "@/frontend/hooks/useAuth";
+import { useAuth } from "@/frontend/features/auth/useAuth";
 import { useUserData } from "@/frontend/hooks/useUserData";
-import { getWatchlistStatus, useWatchlist } from "@/frontend/hooks/useWatchlist";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
-import { getInitials, normalizeAvatarValue } from "@/frontend/lib/profileEditor";
+import { getWatchlistStatus, useWatchlist } from "@/frontend/features/watchlist/useWatchlist";
+import * as mongoClient from "@/frontend/api";
+import { getInitials, normalizeAvatarValue } from "@/frontend/features/profile/profileEditor";
 import { getPosterUrl } from "@/shared/lib/tmdb";
 import {
   ArrowUpRight,
@@ -41,7 +41,7 @@ import {
   SlidersHorizontal,
   ShieldAlert,
 } from "lucide-react";
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 const PROFILE_TABS = [
   { id: "overview", label: "Overview", icon: UserRound },

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
+import * as mongoClient from "@/frontend/api";
 import { emailSchema, usernameSchema } from "@/shared/lib/authValidation";
 
 /** Debounced "is this email / username taken?" lookup used on the sign-up tab. */

@@ -12,11 +12,11 @@ and continues the decision in [the refactor plan](refactor-plan.md#backend-decis
 | Personalized recommendations | Next.js Node.js Functions + MongoDB | Persisted taste profiles, signed cursors, feed sessions, replayable batches, deliveries and generation leases |
 | Public catalog and ratings requests | Next.js Node.js Functions + CDN caching | TMDB proxy and images; `/api/reckon-meter` uses public cache headers |
 | Avatars and uploads | Vercel Blob | Existing avatar upload implementation |
-| Bounded catalog refresh | Vercel Cron + MongoDB queue and leases | Authenticated daily `/api/import/watch-sources`, with saved progress and bounded processing |
+| Bounded catalog refresh | Manual trigger + MongoDB queue and leases | Authenticated `/api/import/watch-sources`, with saved progress and bounded processing |
 | On-demand provider lookups | Node.js Functions | Existing authenticated fetch/resolve endpoints, upstream timeouts and streamed search progress |
 
 Next.js serves the frontend and backend in the same deployment. Pages API wrappers
-continue to delegate to `src/backend/api`, while newer endpoints use App Router
+continue to delegate to `src/backend/api/handlers`, while newer endpoints use App Router
 route handlers. Node.js supports the MongoDB driver and the existing server
 libraries. The Vercel project currently selects Node.js 24.x.
 

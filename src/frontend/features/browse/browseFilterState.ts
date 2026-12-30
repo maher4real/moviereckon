@@ -1,4 +1,4 @@
-import type { DiscoverFilters, WatchProvider } from "@/shared/lib/tmdb";
+import type { DiscoverFilters, WatchProvider } from "@/shared/types/tmdb";
 
 export type MovieCategory = "all" | "now_playing" | "trending" | "bollywood" | "hollywood";
 export type MovieSortOption =

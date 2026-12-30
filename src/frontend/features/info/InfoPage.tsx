@@ -1,5 +1,5 @@
-import Footer from "@/frontend/components/Footer";
-import Header from "@/frontend/components/Header";
+import Footer from "@/frontend/components/layout/Footer";
+import Header from "@/frontend/components/layout/Header";
 import { BadgeInfo, BookCheck, FileText, HelpCircle, Mail, MessageSquare } from "lucide-react";
 
 type InfoPageKey = "about" | "feedback" | "contact" | "faq" | "terms" | "privacy";

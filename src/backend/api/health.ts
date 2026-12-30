@@ -3,9 +3,9 @@
  * Health check endpoint - verifies MongoDB connection
  */
 import type { VercelRequest, VercelResponse } from "./lib/http";
-import { installGlobalSafeLogging } from "@/shared/lib/safeLogging";
-import { connectToDatabase } from "./lib/mongodb.js";
-import { applyApiCors, applyDefaultSecurityHeaders } from "./lib/cors.js";
+import { installGlobalSafeLogging } from "@/shared/utils/safeLogging";
+import { connectToDatabase } from "@/backend/database/mongodb.js";
+import { applyApiCors, applyDefaultSecurityHeaders } from "@/backend/middleware/cors.js";
 
 installGlobalSafeLogging();
 

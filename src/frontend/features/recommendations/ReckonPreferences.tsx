@@ -1,13 +1,13 @@
 import { Check } from "lucide-react";
-import MediaImage from "@/frontend/components/MediaImage";
-import { PREF_GENRES, type GenreArtwork } from "@/frontend/hooks/useGenreArtwork";
+import MediaImage from "@/frontend/components/media/MediaImage";
+import { PREF_GENRES, type GenreArtwork } from "@/frontend/features/browse/useGenreArtwork";
 import { getBackdropUrl } from "@/shared/lib/tmdb";
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 import { LANGUAGES } from "@/shared/lib/catalogue";
 
 export const PREF_LANGUAGES = LANGUAGES;
 
-export { PREF_GENRES, useGenreArtwork } from "@/frontend/hooks/useGenreArtwork";
+export { PREF_GENRES, useGenreArtwork } from "@/frontend/features/browse/useGenreArtwork";
 
 export function LanguagePicker({ selected, onToggle }: { selected: string[]; onToggle: (code: string) => void }) {
   return (

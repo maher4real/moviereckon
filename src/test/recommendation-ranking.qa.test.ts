@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildTasteProfile, type TasteTitleEvent } from "@/shared/lib/recommendation/taste";
 import { normalizeTmdbItem, type UnifiedContentItem } from "@/shared/lib/recommendation";
-import { rankCandidatesForTaste } from "@/backend/api/_handlers/user/recommendations-v2";
+import { rankCandidatesForTaste } from "@/backend/api/handlers/user/recommendations-v2";
 
-vi.mock("@/backend/api/lib/mongodb", () => ({ connectToDatabase: vi.fn() }));
-vi.mock("@/backend/api/lib/auth", () => ({ getUserFromRequest: vi.fn() }));
-vi.mock("@/backend/services/tmdbServer", () => ({ discoverServerMovies: vi.fn(), discoverServerTVShows: vi.fn() }));
+vi.mock("@/backend/database/mongodb", () => ({ connectToDatabase: vi.fn() }));
+vi.mock("@/backend/services/auth/auth", () => ({ getUserFromRequest: vi.fn() }));
+vi.mock("@/backend/providers/tmdb/tmdbServer", () => ({ discoverServerMovies: vi.fn(), discoverServerTVShows: vi.fn() }));
 
 const NOW = "2026-09-05T12:00:00Z";
 function candidate(value: Parameters<typeof normalizeTmdbItem>[0]): UnifiedContentItem {

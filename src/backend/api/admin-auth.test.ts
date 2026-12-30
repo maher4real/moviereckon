@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   userHasRoleAtLeast: vi.fn(),
 }));
 
-vi.mock("@/backend/api/lib/auth", () => mocks);
+vi.mock("@/backend/services/auth/auth", () => mocks);
 
 import handler from "@/pages/api/admin/auth";
 import { createMockResponse } from "@/test/mockResponse";

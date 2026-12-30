@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { getUserFromRequest } from "@/backend/api/lib/auth";
-import { hasAjaxHeader, isTrustedRequestOrigin } from "@/backend/api/lib/cors";
-import { consumeRateLimit } from "@/backend/api/lib/rate-limit";
+import { getUserFromRequest } from "@/backend/services/auth/auth";
+import { hasAjaxHeader, isTrustedRequestOrigin } from "@/backend/middleware/cors";
+import { consumeRateLimit } from "@/backend/middleware/rate-limit";
 import type { VercelRequest } from "@/backend/api/lib/http";
-import { lookupContentSources } from "@/backend/services/watchSources/store";
-import { verifiedPlaybackSources } from "@/backend/services/watchSources/availability";
-import { resolveWatchMedia } from "@/backend/services/watchSources/resolve";
-import { resolveContentDownloads } from "@/backend/services/watchSources/downloadResolver";
-import { verifyDirectDownload } from "@/backend/services/watchSources/downloads";
+import { lookupContentSources } from "@/backend/services/watch/store";
+import { verifiedPlaybackSources } from "@/backend/services/watch/availability";
+import { resolveWatchMedia } from "@/backend/services/watch/resolve";
+import { resolveContentDownloads } from "@/backend/services/downloads/downloadResolver";
+import { verifyDirectDownload } from "@/backend/services/downloads/downloads";
 import { isDirectFileLink, isResolvableDownload } from "@/shared/lib/watchSources";
 
 export const runtime = "nodejs";

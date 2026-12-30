@@ -12,11 +12,11 @@ vi.mock("motion/react", () => ({
   useReducedMotion: () => true,
 }));
 
-vi.mock("@/frontend/hooks/useAuth", () => ({
+vi.mock("@/frontend/features/auth/useAuth", () => ({
   useAuth: () => ({ user: authenticated ? { id: "user-1" } : null }),
 }));
 
-vi.mock("@/frontend/components/MediaImage", () => ({
+vi.mock("@/frontend/components/media/MediaImage", () => ({
   default: ({ alt, className }: { alt: string; className?: string }) => (
     <img alt={alt} className={className} src="/fallbacks/poster.svg" />
   ),

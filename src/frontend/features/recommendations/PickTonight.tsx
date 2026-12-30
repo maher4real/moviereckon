@@ -14,14 +14,14 @@ import {
   type Movie,
   type TVShow,
 } from "@/shared/lib/tmdb";
-import type { FeedbackType, RecommendationExplanation } from "@/frontend/lib/mongodbClient";
+import type { FeedbackType, RecommendationExplanation } from "@/frontend/api";
 import { useUserData } from "@/frontend/hooks/useUserData";
-import { useWatchlist } from "@/frontend/hooks/useWatchlist";
+import { useWatchlist } from "@/frontend/features/watchlist/useWatchlist";
 import { ToastAction } from "@/frontend/components/ui/toast";
 import { useToast } from "@/frontend/hooks/use-toast";
-import ContentCard from "@/frontend/components/ContentCard";
+import ContentCard from "@/frontend/components/media/ContentCard";
 import { Button } from "@/frontend/components/ui/button";
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 type ContentItem = Movie | TVShow;
 

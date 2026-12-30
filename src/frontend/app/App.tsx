@@ -22,35 +22,35 @@ import {
 } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
-import { AuthProvider, useAuth } from "@/frontend/hooks/useAuth";
+import { AuthProvider, useAuth } from "@/frontend/features/auth/useAuth";
 import { UserDataProvider } from "@/frontend/hooks/useUserData";
-import { WatchlistProvider } from "@/frontend/hooks/useWatchlist";
+import { WatchlistProvider } from "@/frontend/features/watchlist/useWatchlist";
 import ErrorBoundary from "@/frontend/components/ErrorBoundary";
 import StartupSoundManager from "@/frontend/components/StartupSoundManager";
-import AuthTransitionOverlay from "@/frontend/components/AuthTransitionOverlay";
-import GlassPageFrame from "@/frontend/components/GlassPageFrame";
+import AuthTransitionOverlay from "@/frontend/features/auth/AuthTransitionOverlay";
+import GlassPageFrame from "@/frontend/components/layout/GlassPageFrame";
 import { CenteredAppSkeleton } from "@/frontend/components/AppSkeletons";
 import { RouteSkeleton } from "@/frontend/components/PageSkeletons";
-import BottomNav from "@/frontend/components/BottomNav";
-import type { MongoUser } from "@/frontend/lib/mongodbClient";
-import ProtectedRoute from "@/frontend/components/ProtectedRoute";
-import OnboardingGate from "@/frontend/components/OnboardingGate";
+import BottomNav from "@/frontend/components/layout/BottomNav";
+import type { MongoUser } from "@/frontend/api";
+import ProtectedRoute from "@/frontend/features/auth/ProtectedRoute";
+import OnboardingGate from "@/frontend/features/recommendations/OnboardingGate";
 
 const routeLoaders = {
   auth: () => import("@/frontend/features/auth/Auth"),
-  home: () => import("@/frontend/features/browse/Home"),
-  upcoming: () => import("@/frontend/features/browse/Upcoming"),
-  search: () => import("@/frontend/features/browse/Search"),
-  movieDetail: () => import("@/frontend/features/browse/MovieDetail"),
-  tvDetail: () => import("@/frontend/features/browse/TVDetail"),
-  personDetail: () => import("@/frontend/features/browse/PersonDetail"),
+  home: () => import("@/frontend/features/home/Home"),
+  upcoming: () => import("@/frontend/features/upcoming/Upcoming"),
+  search: () => import("@/frontend/features/search/Search"),
+  movieDetail: () => import("@/frontend/features/movies/MovieDetail"),
+  tvDetail: () => import("@/frontend/features/series/TVDetail"),
+  personDetail: () => import("@/frontend/features/people/PersonDetail"),
   profile: () => import("@/frontend/features/profile/Profile"),
   profileEdit: () => import("@/frontend/features/profile/ProfileEdit"),
   reckon: () => import("@/frontend/features/recommendations/Reckon"),
   preferences: () => import("@/frontend/features/recommendations/PreferencesPage"),
   notFound: () => import("@/frontend/features/system/NotFound"),
-  movies: () => import("@/frontend/features/browse/Movies"),
-  series: () => import("@/frontend/features/browse/Series"),
+  movies: () => import("@/frontend/features/movies/Movies"),
+  series: () => import("@/frontend/features/series/Series"),
   infoPage: () => import("@/frontend/features/info/InfoPage"),
   forgotPassword: () => import("@/frontend/features/auth/ForgotPassword"),
   resetPassword: () => import("@/frontend/features/auth/ResetPassword"),
@@ -77,7 +77,7 @@ const ResetPassword = lazy(routeLoaders.resetPassword);
 const Landing = lazy(routeLoaders.landing);
 // Signed-in only (renders nothing for visitors) and pulls in dnd-kit, the vaul
 // drawer and several Radix menus, so keep it out of the shared entry chunk.
-const WatchlistPanel = lazy(() => import("@/frontend/components/WatchlistPanel"));
+const WatchlistPanel = lazy(() => import("@/frontend/features/watchlist/WatchlistPanel"));
 
 function DeferredWatchlistPanel() {
   const { user } = useAuth();

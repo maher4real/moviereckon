@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { CircleAlert, CircleCheckBig, LoaderCircle, Mail } from "lucide-react";
-import AuthScreenShell from "@/frontend/components/AuthScreenShell";
-import TurnstileCaptcha from "@/frontend/components/TurnstileCaptcha";
+import AuthScreenShell from "@/frontend/features/auth/AuthScreenShell";
+import TurnstileCaptcha from "@/frontend/features/auth/TurnstileCaptcha";
 import { Alert, AlertDescription, AlertTitle } from "@/frontend/components/ui/alert";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
 import { Label } from "@/frontend/components/ui/label";
-import * as mongoClient from "@/frontend/lib/mongodbClient";
+import * as mongoClient from "@/frontend/api";
 import { emailSchema } from "@/shared/lib/authValidation";
 
 export default function ForgotPassword() {

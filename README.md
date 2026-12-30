@@ -159,7 +159,7 @@ This project uses a hybrid approach:
 - Next.js serves the app and API routes.
 - A catch-all app route (`src/app/[[...slug]]/page.tsx`) prefetches data server-side for important pages.
 - The UI itself is routed by React Router in `src/frontend/app/App.tsx`.
-- API entrypoints are in `src/pages/api/*` and delegate to handlers in `src/backend/api/_handlers/*`.
+- Pages API wrappers in `src/pages/api/` delegate to `src/backend/api/handlers/`. App Router endpoints live in `src/app/api/`.
 
 ### Rendering Strategy
 
@@ -178,25 +178,42 @@ This project uses a hybrid approach:
 
 ```txt
 src/
-  app/
-    [[...slug]]/page.tsx         # Next catch-all SSR prefetch entry
-    layout.tsx                   # root metadata/layout
-  pages/api/                     # Next API route wrappers
-  backend/
-    api/                         # API handlers and server libs
-      _handlers/                 # handler implementations
-      lib/                       # auth, database, utilities
+  app/                           # Next.js layout, catch-all page and App Router APIs
+  pages/api/                     # Pages Router API wrappers
   frontend/
-    app/                         # React app with SPA routing
-    components/                  # shared UI components
-    features/                    # feature-specific components
-    hooks/                       # React hooks
-    lib/                         # client-specific utilities
+    app/                         # Router, providers and server-side SpaPage
+      prefetch/                  # Server queries for route hydration
+    api/                         # Typed HTTP clients grouped by resource
+    features/                    # Screens, hooks, helpers and tests by feature
+    components/                  # Shared UI, media and layout components
+    hooks/                       # Cross-feature hooks
+    lib/                         # Browser utilities
+    styles/                      # Styles and design tokens
+  backend/
+    api/handlers/                # Request handlers grouped by endpoint
+    api/lib/                     # HTTP and input helpers
+    services/                    # Account, auth, downloads, ratings, recommendations and watch
+    providers/                   # Catalog, file, player and TMDB adapters
+    database/                    # MongoDB connection and setup
+    middleware/                  # Request limits and abuse telemetry
   shared/
-    lib/                         # shared utilities (cross-platform)
-  integrations/                  # external service integrations
-  test/                          # test files and fixtures
+    types/                       # Data contracts for browser and server
+    constants/                   # Shared configuration and fallback values
+    lib/                         # Domain logic used across layers
+    utils/                       # General helpers
+  test/                          # Test setup, integration suites and architecture checks
 ```
+
+Keep feature-specific components, hooks and tests together. For playback work,
+start in `frontend/features/watch/` for link selection, `frontend/features/player/`
+for playback and `frontend/features/downloads/` for downloads. Browser code
+calls `frontend/api/`. Only `SpaPage.tsx` and its server prefetch modules
+import backend code inside `frontend/`. Shared modules stay independent of
+both application layers.
+
+Use Node 24 and npm. Run `npm run check` for lint, type checking, Vitest and
+the production build. Run `python3 -m unittest discover -s scripts -p '*_test.py'`
+for the optional Python resolver.
 
 ## Environment Variables
 
@@ -356,7 +373,7 @@ Other:
 Recommended: Vercel.
 
 The backend uses Next.js Node.js Functions with Fluid compute, the existing
-MongoDB database, Vercel Blob for avatars, and authenticated Cron imports.
+MongoDB database, Vercel Blob for avatars, and manual authenticated imports.
 See [Backend architecture](docs/backend-architecture.md) for workload choices,
 connection limits, execution budgets, and deployment validation.
 

@@ -1,10 +1,10 @@
 import BrandLogo from "@/frontend/components/BrandLogo";
-import PosterWall from "@/frontend/components/PosterWall";
+import PosterWall from "@/frontend/components/media/PosterWall";
 import { useHydrated } from "@/frontend/hooks/useHydrated";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { getPosterUrl } from "@/shared/lib/tmdb";
-import { TMDB_FALLBACK_POSTERS } from "@/shared/lib/tmdbFallbacks";
-import { cn } from "@/shared/lib/utils";
+import { TMDB_FALLBACK_POSTERS } from "@/shared/constants/tmdbFallbacks";
+import { cn } from "@/shared/utils/cn";
 
 interface PosterGridSkeletonProps {
   count?: number;

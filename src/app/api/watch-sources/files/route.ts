@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { getServerMovieDetails, getServerTVExternalIds, getServerTVShowDetails } from "@/backend/services/tmdbServer";
-import { findDirectoryFiles } from "@/backend/services/watchSources/directoryFiles";
-import { findAddonFiles } from "@/backend/services/watchSources/addonFiles";
+import { getServerMovieDetails, getServerTVExternalIds, getServerTVShowDetails } from "@/backend/providers/tmdb/tmdbServer";
+import { findDirectoryFiles } from "@/backend/providers/files/directoryFiles";
+import { findAddonFiles } from "@/backend/providers/files/addonFiles";
 import type { ResolvedDownload } from "@/shared/types/watchSources";
-import { getUserFromRequest } from "@/backend/api/lib/auth";
-import { consumeRateLimit } from "@/backend/api/lib/rate-limit";
+import { getUserFromRequest } from "@/backend/services/auth/auth";
+import { consumeRateLimit } from "@/backend/middleware/rate-limit";
 
 const input = z.discriminatedUnion("type", [
   z.object({ type: z.literal("movie"), id: z.coerce.number().int().min(1).max(2_147_483_647) }).strict(),

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { CenteredAppSkeleton, PosterGridSkeleton } from "@/frontend/components/AppSkeletons";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 /**
  * Page-shaped loading states. Each one reuses the layout classes of the real

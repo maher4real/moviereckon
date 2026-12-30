@@ -20,9 +20,9 @@ const mocks = vi.hoisted(() => ({
   getServerTVShowRecommendations: vi.fn(),
   getServerSimilarTVShows: vi.fn(),
 }));
-vi.mock("@/backend/api/lib/mongodb", () => ({ connectToDatabase: mocks.connectToDatabase }));
-vi.mock("@/backend/api/lib/auth", () => ({ getUserFromRequest: mocks.getUserFromRequest }));
-vi.mock("@/backend/services/tmdbServer", () => ({
+vi.mock("@/backend/database/mongodb", () => ({ connectToDatabase: mocks.connectToDatabase }));
+vi.mock("@/backend/services/auth/auth", () => ({ getUserFromRequest: mocks.getUserFromRequest }));
+vi.mock("@/backend/providers/tmdb/tmdbServer", () => ({
   discoverServerMovies: mocks.discoverServerMovies,
   discoverServerTVShows: mocks.discoverServerTVShows,
   getServerMovieRecommendations: mocks.getServerMovieRecommendations,
@@ -30,7 +30,7 @@ vi.mock("@/backend/services/tmdbServer", () => ({
   getServerTVShowRecommendations: mocks.getServerTVShowRecommendations,
   getServerSimilarTVShows: mocks.getServerSimilarTVShows,
 }));
-import handler from "@/backend/api/_handlers/user/recommendations-v2";
+import handler from "@/backend/api/handlers/user/recommendations-v2";
 
 interface FeedPage {
   items: Array<{ id: number; title?: string; name?: string }>;

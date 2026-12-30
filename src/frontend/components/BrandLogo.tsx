@@ -1,6 +1,6 @@
 import { Film } from "lucide-react";
 
-import { cn } from "@/shared/lib/utils";
+import { cn } from "@/shared/utils/cn";
 
 const SIZE_STYLES = {
   sm: {

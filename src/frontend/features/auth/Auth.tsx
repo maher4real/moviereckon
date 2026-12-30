@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "@/frontend/hooks/useAuth";
+import { useAuth } from "@/frontend/features/auth/useAuth";
 import BrandLogo from "@/frontend/components/BrandLogo";
-import TurnstileCaptcha from "@/frontend/components/TurnstileCaptcha";
+import TurnstileCaptcha from "@/frontend/features/auth/TurnstileCaptcha";
 import { Button } from "@/frontend/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/frontend/components/ui/tabs";
 import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
-import type { VerificationStep } from "@/frontend/lib/mongodbClient";
-import { cn } from "@/shared/lib/utils";
+import type { VerificationStep } from "@/frontend/api";
+import { cn } from "@/shared/utils/cn";
 import {
   primeStartupSoundFromGesture,
   queueStartupSound,

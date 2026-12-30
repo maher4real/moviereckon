@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Movie, TVShow } from "@/shared/lib/tmdb";
+import type { Movie, TVShow } from "@/shared/types/tmdb";
 
 const mocks = vi.hoisted(() => ({
   useQuery: vi.fn(),
@@ -17,11 +17,11 @@ vi.mock("@/shared/lib/tmdb", () => ({
   getTVShowDetails: mocks.getTVShowDetails,
 }));
 vi.mock("@/frontend/hooks/useUserData", () => ({ useUserData: mocks.useUserData }));
-vi.mock("@/frontend/hooks/useWatchlist", () => ({ useWatchlist: mocks.useWatchlist }));
+vi.mock("@/frontend/features/watchlist/useWatchlist", () => ({ useWatchlist: mocks.useWatchlist }));
 vi.mock("@/frontend/hooks/use-toast", () => ({
   useToast: () => ({ toast: mocks.toast }),
 }));
-vi.mock("@/frontend/components/ContentCard", () => ({
+vi.mock("@/frontend/components/media/ContentCard", () => ({
   default: () => <div data-testid="pick-content-card" />,
 }));
 

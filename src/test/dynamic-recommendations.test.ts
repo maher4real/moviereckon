@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { reorderDynamicRecommendations } from "@/frontend/lib/dynamicRecommendations";
-import type { RecommendationExplanation } from "@/frontend/lib/mongodbClient";
-import type { Movie } from "@/shared/lib/tmdb";
+import { reorderDynamicRecommendations } from "@/frontend/features/recommendations/dynamicRecommendations";
+import type { RecommendationExplanation } from "@/frontend/api";
+import type { Movie } from "@/shared/types/tmdb";
 
 function buildMovie(
   id: number,

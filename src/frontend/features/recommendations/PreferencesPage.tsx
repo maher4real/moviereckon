@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, Film, Globe, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
-import Header from "@/frontend/components/Header";
+import Header from "@/frontend/components/layout/Header";
 import { Button } from "@/frontend/components/ui/button";
 import { useToast } from "@/frontend/hooks/use-toast";
 import { useUserData } from "@/frontend/hooks/useUserData";
-import { useAuth } from "@/frontend/hooks/useAuth";
-import { rememberOnboarded } from "@/frontend/components/OnboardingGate";
+import { useAuth } from "@/frontend/features/auth/useAuth";
+import { rememberOnboarded } from "@/frontend/features/recommendations/OnboardingGate";
 import { GenrePicker, LanguagePicker, PREF_GENRES, PREF_LANGUAGES, useGenreArtwork } from "./ReckonPreferences";
 
 const sameSet = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((value) => b.includes(value));

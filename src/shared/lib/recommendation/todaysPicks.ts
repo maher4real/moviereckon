@@ -1,4 +1,4 @@
-import type { Movie, TVShow } from "@/shared/lib/tmdb";
+import type { Movie, TVShow } from "@/shared/types/tmdb";
 
 /**
  * "What to watch today": a small, varied set of picks drawn from a ranked pool.

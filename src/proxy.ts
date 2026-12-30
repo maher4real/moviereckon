@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { WATCH_EMBED_BASE } from "@/shared/lib/watchEmbeds";
+import { WATCH_EMBED_BASE } from "@/shared/constants/watchEmbeds";
 
 export function buildContentSecurityPolicy(nonce: string, isDevelopment: boolean): string {
   return [

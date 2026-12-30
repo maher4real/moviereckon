@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getServerMovieDetails, getServerTVShowDetails } from "@/backend/services/tmdbServer";
+import { getServerMovieDetails, getServerTVShowDetails } from "@/backend/providers/tmdb/tmdbServer";
 import SpaPage from "@/frontend/app/SpaPage";
 import { buildRouteMetadata, pathFromSlug } from "@/frontend/app/routeMetadata";
 

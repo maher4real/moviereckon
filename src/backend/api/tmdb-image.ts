@@ -1,13 +1,13 @@
 import type { VercelRequest, VercelResponse } from "./lib/http";
 import { createHash } from "crypto";
-import { installGlobalSafeLogging } from "@/shared/lib/safeLogging";
+import { installGlobalSafeLogging } from "@/shared/utils/safeLogging";
 import {
   isTmdbImageKind,
   resolveTmdbImageSourceUrl,
 } from "@/shared/lib/tmdbImageProxy";
-import { emitSecurityEvent } from "./lib/abuse-telemetry.js";
-import { applyDefaultSecurityHeaders } from "./lib/cors.js";
-import { consumeRateLimit, getClientIp } from "./lib/rate-limit.js";
+import { emitSecurityEvent } from "@/backend/middleware/abuse-telemetry.js";
+import { applyDefaultSecurityHeaders } from "@/backend/middleware/cors.js";
+import { consumeRateLimit, getClientIp } from "@/backend/middleware/rate-limit.js";
 
 installGlobalSafeLogging();
 

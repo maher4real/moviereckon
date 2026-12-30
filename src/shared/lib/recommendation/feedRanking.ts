@@ -3,7 +3,7 @@
  * blend with the metadata engine, diversification and the hard filters. No I/O,
  * so it can be tested and reused without the HTTP handler or database.
  */
-import type { Movie, TVShow } from "@/shared/lib/tmdb";
+import type { Movie, TVShow } from "@/shared/types/tmdb";
 import { GENRE_PHRASES, LANGUAGE_LABELS } from "../catalogue";
 import {
   ERA_LABELS,
