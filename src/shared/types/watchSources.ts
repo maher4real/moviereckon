@@ -14,7 +14,7 @@ export interface WatchSourceIdentity {
 
 export interface DirectMediaSource {
   url: string;
-  format: "mp4" | "webm" | "hls";
+  format: "mp4" | "webm" | "mkv" | "hls";
   referrerPolicy?: "no-referrer";
   // Validated provider playlist metadata; media still loads from its public CDN.
   hlsPlaylist?: string;

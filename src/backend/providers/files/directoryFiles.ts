@@ -1,4 +1,5 @@
 import "server-only";
+import { yoruProbes } from "../core/nuvioRuntime";
 import { load } from "cheerio";
 import type { ResolvedDownload, WatchSourceLink } from "@/shared/types/watchSources";
 import { filenameMatchesSource } from "@/backend/services/downloads/downloads";
@@ -9,7 +10,8 @@ const fileHost = "https://p.111477.xyz";
 type Selection = Pick<WatchSourceLink, "scope" | "season" | "episode" | "releaseYear" | "codec" | "resolution">;
 
 export async function findDirectoryFiles(titles: string[], selection: Selection, signal: AbortSignal,
-  dependencies = { document: fetchSourceDocument, request: fetch }): Promise<ResolvedDownload[]> {
+  dependencies = { document: fetchSourceDocument, request: fetch },
+  plugin?: { tmdbId: number; title: string; type: "movie" | "tv" }): Promise<ResolvedDownload[]> {
   const names = [...new Set(titles.map((title) => title.trim()))].filter((title) =>
     title.length > 0 && title.length <= 200 && !/[/\\]/.test(title) && [...title].every((character) => character.charCodeAt(0) >= 32) && !/^\.{1,2}$/.test(title));
   const listings = await Promise.allSettled(names.map(async (title) => {
@@ -20,7 +22,7 @@ export async function findDirectoryFiles(titles: string[], selection: Selection,
     const result = await dependencies.document(directory.href, catalog, {}, { signal });
     if (result.finalUrl && decodeURI(result.finalUrl) !== decodeURI(directory.href)) return [];
     const $ = load(result.html ?? "");
-    return $("a[href]").toArray().flatMap((anchor) => {
+    const entries = $("a[href]").toArray().flatMap((anchor) => {
       try {
         const url = new URL($(anchor).attr("href") ?? "", directory);
         const path = decodeURIComponent(url.pathname);
@@ -28,11 +30,24 @@ export async function findDirectoryFiles(titles: string[], selection: Selection,
         if (url.origin !== catalog || url.username || url.password || url.search || url.hash || !path.startsWith(prefix)) return [];
         const filename = path.slice(prefix.length);
         return /\.(?:mkv|mp4|webm)$/i.test(filename) && filenameMatchesSource(filename, selection, title) ?
-          [{ url, filename }] : [];
+          [{ url, filename, preferred: false }] : [];
       } catch { return []; }
     });
+    // Ask Yoru once per title, sharing the same HTML. No guest URL goes to fetch.
+    if (!plugin || !entries.length || selection.season === 0 ||
+        title !== plugin.title.replaceAll(":", plugin.type === "movie" ? "" : " -").trim()) return entries;
+    const probes = await yoruProbes({ ...plugin, year: selection.releaseYear ?? null, season: selection.season,
+      episode: selection.episode, directory: directory.href, html: result.html ?? "" }, signal).catch(() => []);
+    // Normalize escaped parentheses and brackets without changing the actual target.
+    const preferred = new Set(probes.flatMap(value => {
+      try { return [decodeURI(value)]; } catch { return []; }
+    }));
+    for (const entry of entries) entry.preferred = preferred.has(decodeURI(entry.url.href));
+    return entries;
   }));
   const options = listings.flatMap((listing) => listing.status === "fulfilled" ? listing.value : []);
+  // Keep all native fallback entries eligible, even when the plugin returns nothing.
+  options.sort((a, b) => Number(b.preferred) - Number(a.preferred));
   const candidates = [...new Map(options.map((file) => [file.url.href, file])).values()].slice(0, 12);
   const files: ResolvedDownload[] = [];
   let rateLimited = false;

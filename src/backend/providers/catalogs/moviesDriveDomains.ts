@@ -19,7 +19,8 @@ export function moviesDriveDomainPolicy(kind: DomainKind, baseUrl?: string) {
   const primary = originSetting(baseUrl || process.env[`${prefix}_BASE_URL`] || DEFAULTS[kind], `${prefix}_BASE_URL`);
   const aliases = (process.env[`${prefix}_FALLBACK_ORIGINS`] || "").split(",").map((value) => value.trim()).filter(Boolean);
   if (aliases.length > 3) throw new Error(`${prefix}_FALLBACK_ORIGINS supports at most three origins`);
-  const origins = [...new Set([primary, ...aliases.map((value) => originSetting(value, `${prefix}_FALLBACK_ORIGINS`))])];
+  const preferred = kind === "catalog" && primary === DEFAULTS.catalog && !aliases.length ? "https://new8.moviesdrive.cyou" : primary;
+  const origins = [...new Set([preferred, ...aliases.map((value) => originSetting(value, `${prefix}_FALLBACK_ORIGINS`))])];
   const family = kind === "catalog" ? /^https:\/\/(?:new\d+\.)?moviesdrive\.cyou$/ : /^https:\/\/(?:new\d+\.)?mdrive\.lol$/;
   const allows = (origin: string) => origins.includes(origin) || origin === DEFAULTS[kind] || family.test(origin);
   return { primary, origins, allows };

@@ -13,6 +13,7 @@ import { Button } from "@/frontend/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/frontend/components/ui/tabs";
 import AlternateWatchPlayers, { alternateWatchUrls, watchPlayerOpensAds } from "./AlternateWatchPlayers";
 import InlineWatchOption, { playableFiles, type InlinePlayback } from "@/frontend/features/player/InlineWatchOption";
+import { hostScore } from "./hostScore";
 import { useWorkingWatchLinks } from "@/frontend/features/watch/useWorkingWatchLinks";
 import ResolveDownloadButton, { fileSpecs } from "@/frontend/features/downloads/ResolveDownloadButton";
 import { WatchSpecChips } from "./WatchMetaChips";
@@ -155,7 +156,13 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
   });
   const [fileClock, setFileClock] = useState(Date.now);
   const directoryFiles = (directory.data ?? []).filter((file) => !file.expiresAt || Date.parse(file.expiresAt) > fileClock + 5000);
-  const directoryWatch = directoryFiles.filter((file) => ["video/mp4", "video/webm"].includes(file.contentType));
+  // Some Chromium builds decode Matroska. Only try a small number of AVC/AAC
+  // candidates after the usual file types. The browser must prove audio and video.
+  const directoryWatch = [
+    ...directoryFiles.filter(file => ["video/mp4", "video/webm"].includes(file.contentType)),
+    ...directoryFiles.filter(file => file.contentType === "video/x-matroska" &&
+      /\b(?:x264|h[. -]?264|avc)\b/i.test(file.filename) && /\bAAC\b/i.test(file.filename)).slice(0, 2),
+  ];
   const hosts = [...new Set(filtered.map((link) => link.host.toLowerCase()))].sort();
   const health = useQuery({
     queryKey: ["watch-host-health", hosts],
@@ -174,7 +181,9 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
   const candidates = byQuality(confirmed).filter(watchable);
   const directoryScope = contentType === "movie" ? "movie" : `episode:${selectedSeason}:${selectedEpisode}`;
   const directoryOptions = new Map(directoryWatch.map((file): [string, InlinePlayback] =>
-    [file.url, { key: file.url, scope: directoryScope, host: new URL(file.url).hostname, files: playableFiles([file]) }],
+    [file.url, { key: file.url, scope: directoryScope, host: new URL(file.url).hostname, files: file.contentType === "video/x-matroska"
+      ? [{ url: file.url, label: file.filename, format: "mkv", expiresAt: file.expiresAt ?? undefined }]
+      : playableFiles([file]) }],
   ));
   const savedOptions = new Map(candidates.flatMap((link): [string, InlinePlayback][] => {
     if (link.scope === "episode" && (link.season == null || link.episode == null)) return [];
@@ -199,8 +208,13 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
   const verifiedDirectory = directoryWatch.filter((file) => verification.playable.has(file.url));
   // Ordered best quality first; the player falls back through this list on failure.
   const scores = playbackServerScores();
+  const reliability = (host = "") => {
+    const local = scores.get(host);
+    const recent = hostScore(health.data, host).rate;
+    return local === undefined ? recent : 0.75 * local + 0.25 * recent;
+  };
   const playbackOptions = [...verification.playable.values()].sort((a, b) =>
-    (scores.get(b.host ?? "") ?? 0.5) - (scores.get(a.host ?? "") ?? 0.5));
+    reliability(b.host) - reliability(a.host));
   // Next episode: the following episode of this season, else the first of the next season.
 
   const playing = directPlayer?.scope.match(/^episode:(\d+):(\d+)$/);

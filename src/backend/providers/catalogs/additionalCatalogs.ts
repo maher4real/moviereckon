@@ -1,3 +1,4 @@
+import { isMovies4uPost } from "./movies4uPath";
 import { load } from "cheerio";
 import { z } from "zod";
 import type { ImporterConfig } from "@/backend/services/watch/config";
@@ -8,8 +9,8 @@ import { parseWordpressPage } from "./wordpressCatalog";
 
 export function additionalPostUrl(value: string, config: ImporterConfig): string | null {
   const url = publicLink(value, config.baseUrl);
-  const path = config.provider === "movies4u" ? /^\/\d+-[^/]+\.html$/ : /^\/download-[^/.]+\/$/;
-  if (!url || !catalogOriginAllowed(config, url.origin) || url.search || url.hash || !path.test(url.pathname)) return null;
+  if (!url || !catalogOriginAllowed(config, url.origin) || url.search || url.hash) return null;
+  if (config.provider === "movies4u" ? !isMovies4uPost(url.pathname) : !/^\/download-[^/.]+\/$/.test(url.pathname)) return null;
   return new URL(url.pathname, config.baseUrl).href;
 }
 

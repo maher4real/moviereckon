@@ -14,16 +14,18 @@ const ORIGIN_TIMEOUT_MS = 6_000;
 const LAST_ORIGIN_TIMEOUT_MS = 10_000;
 const MAX_ORIGINS = 4;
 
-// Observed redirects, kept separate for each catalog, most recently working first.
+// Verified catalog origins, kept separate for each provider, most recently working first.
 // Never trust arbitrary TLDs.
 const ORIGINS = {
-  hdhub: ["https://new17.hdhub4u.cl", "https://new14.hdhub4u.cl", "https://new10.hdhub4u.cl", "https://new8.hdhub4u.cl"],
+  "4khdhub": ["https://4khdhub.lol", "https://4khdhub.one"],
+  movies4u: ["https://new12.movies4u.garden", "https://movies4u.one"],
+  hdhub: ["https://new19.hdhub4u.cl", "https://new17.hdhub4u.cl", "https://new14.hdhub4u.cl", "https://new10.hdhub4u.cl", "https://new8.hdhub4u.cl"],
   moviesmod: ["https://moviesmod.fi", "https://moviesmod.tw", "https://moviesmod.meme", "https://moviesmod.uk.com"],
-  bollyflix: ["https://new1.bollyflix.tours", "https://bollyflix.church", "https://bollyflix.co.za"],
-  rogmovies: ["https://rogmovies.cyou", "https://rogmovies.im"],
-  uhdmovies: ["https://uhdmovies.ceo", "https://uhdmovies.beauty", "https://uhdmovies.us.org"],
+  bollyflix: ["https://new.bollyflix.ng", "https://new1.bollyflix.tours", "https://bollyflix.church", "https://bollyflix.co.za"],
+  rogmovies: ["https://rogmovies.hair", "https://rogmovies.cyou", "https://rogmovies.im"],
+  uhdmovies: ["https://uhdmovies.forum", "https://uhdmovies.ceo", "https://uhdmovies.beauty", "https://uhdmovies.us.org"],
 } as const;
-const STALE_PRIMARY_ORIGINS = new Set(["https://new8.hdhub4u.cl", "https://bollyflix.co.za", "https://uhdmovies.us.org"]);
+const STALE_PRIMARY_ORIGINS = new Set<string>(Object.entries(ORIGINS).flatMap(([id, origins]) => id === "moviesmod" ? [] : origins.slice(1)));
 
 export function catalogOriginAllowed(config: ImporterConfig, origin: string): boolean {
   if (config.provider === "moviesdrive") return moviesDriveDomainPolicy("catalog", config.baseUrl).allows(origin);

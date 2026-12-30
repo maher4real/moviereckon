@@ -1,7 +1,9 @@
 import "server-only";
+import { runtimeSettings } from "@/backend/providers/core/settings";
 import type { ContentWatchSources, FetchContentSourcesResult, SourceMediaType, SourceSearchEvent, WatchSearchScope } from "@/shared/types/watchSources";
-import { getCatalogConfigs, getImporterConfig } from "./config";
-import { fetchContentSources } from "./contentImport";
+import { catalogProviders } from "@/backend/providers/core/catalogs";
+import { runProviders } from "@/backend/providers/core/engine";
+import { getImporterConfig } from "./config";
 import { recentSearch, recordCatalogOutcome, rememberSearch, searchCacheKey, skippedCatalogs } from "./cacheStore";
 import { lookupContentSources } from "./store";
 
@@ -11,7 +13,8 @@ export async function searchContentSources(
   onEvent: (event: SourceSearchEvent) => void = () => {}, signal?: AbortSignal, scope?: WatchSearchScope, force = false,
 ): Promise<FetchContentSourcesResult> {
   // A recent complete search stands in for crawling every catalog again; "Search again" forces one.
-  const cacheKey = searchCacheKey(id, type, scope);
+  const settings = await runtimeSettings();
+  const cacheKey = searchCacheKey(id, type, scope) + (settings.revision ? `:providers-${settings.revision}` : "");
   const recent = force ? null : await recentSearch(cacheKey);
   if (recent) {
     const saved = await lookupContentSources(id, type, scope?.season, scope?.episode).catch(() => null);
@@ -37,31 +40,25 @@ export async function searchContentSources(
       if (changed) onEvent({ type: "content", content: content() });
     } else onEvent(event);
   };
-  const shared = { signal, scope };
-  const configured = getCatalogConfigs(config);
-  const providerOf = (catalog: (typeof configured)[number]) => catalog.provider || "hdhub";
+  const configured = catalogProviders(config, type, settings);
   // Catalogs that failed their last few searches are skipped for a while, so one
   // dead site cannot hold every search open; "Search again" still tries them all.
-  const skipped = force ? new Set<string>() : await skippedCatalogs(configured.map(providerOf));
-  const catalogs = configured.filter((catalog) => !skipped.has(providerOf(catalog)));
+  const skipped = force ? new Set<string>() : await skippedCatalogs(configured.map(provider => provider.id));
+  const catalogs = configured.filter((catalog) => !skipped.has(catalog.id));
   let completed = 0;
   const report = () => onEvent({ type: "progress", message: scope?.episode !== undefined ? "Searching for this episode…" : scope ? "Searching for this season…" : "Searching catalogs…", completed, total: catalogs.length });
   report();
-  const results = await Promise.allSettled(catalogs.map(async (catalog) => {
-    try {
-      const result = await fetchContentSources(id, type, undefined, catalog, undefined, emit, shared);
-      emit({ type: "content", content: result.content });
-      void recordCatalogOutcome(providerOf(catalog), !(result.importedPages === 0 && result.errors > 0));
-      return result;
-    } catch (error) {
-      // A search the viewer stopped says nothing about the catalog's health.
-      if (!signal?.aborted) void recordCatalogOutcome(providerOf(catalog), false);
-      throw error;
-    } finally {
+  const results = await runProviders(catalogs, { contentId: id, contentType: type, emit, shared: { signal, scope } },
+    signal ?? new AbortController().signal, (provider, outcome) => {
+      if (signal?.aborted) return;
+      if (outcome.status === "fulfilled") {
+        const result = outcome.value;
+        emit({ type: "content", content: result.content });
+        void recordCatalogOutcome(provider, !(result.importedPages === 0 && result.errors > 0));
+      } else void recordCatalogOutcome(provider, false);
       completed++;
       report();
-    }
-  }));
+    });
   let importedPages = 0, errors = 0, busy = false;
   for (const result of results) {
     if (result.status === "rejected") { errors++; continue; }

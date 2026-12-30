@@ -131,3 +131,24 @@ describe("fetch links for one title", () => {
     expect(await fetchContentSources(1078605, "movie", movieUrl, config, deps)).toMatchObject({ status: "busy", importedPages: 0 });
   });
 });
+
+it("applies title and origin checks to supplemental MoviesMod results before fetching posts", async () => {
+  const deps = dependencies();
+  const baseUrl = "https://moviesmod.fi";
+  const post = "/download-weapons-2025/";
+  deps.fetchDocument.mockImplementation(async url => ({
+    html: url === baseUrl + "/search/tt26581740" ? `<div class="entry-title">
+      <a href="${post}">Match</a><a href="/unrelated/">Other</a>
+      <a href="https://elsewhere.example${post}">External</a></div>` : "",
+    etag: null, lastModified: null,
+  }));
+  const { moviesModSearch } = await import("@/backend/providers/core/nuvio");
+  await fetchContentSources(1078605, "movie", undefined, { ...config, provider: "moviesmod", baseUrl },
+    deps, undefined, {}, moviesModSearch);
+  const urls = deps.fetchDocument.mock.calls.map(([url]) => url);
+  expect(urls).toContain(baseUrl + post);
+  expect(urls).toContain(baseUrl + "/?s=Weapons");
+  expect(urls).not.toContain(baseUrl + "/unrelated/");
+  expect(urls.every(url => new URL(url).origin === baseUrl)).toBe(true);
+  expect(deps.run).not.toHaveBeenCalled();
+});

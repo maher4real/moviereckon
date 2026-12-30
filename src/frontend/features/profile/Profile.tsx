@@ -316,6 +316,7 @@ export default function Profile() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
+                {user?.role === "admin" && <Button type="button" variant="outline" className="rounded-full" onClick={() => navigate("/admin/providers")}>Watch providers</Button>}
                 <Button type="button" className="brand-primary-button gap-2 rounded-full" onClick={() => navigate("/profile/edit")}>
                   <Camera className="size-4" />Edit profile
                 </Button>

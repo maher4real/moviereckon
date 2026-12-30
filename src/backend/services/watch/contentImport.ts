@@ -1,5 +1,6 @@
 import { searchAdditionalCatalog } from "@/backend/providers/catalogs/additionalCatalogs";
 import "server-only";
+import { yoruCatalogPost } from "@/backend/providers/core/yoruCatalog";
 import { getServerMovieDetails, getServerTVShowDetails, getServerTVExternalIds } from "@/backend/providers/tmdb/tmdbServer";
 import type { ContentWatchSources, FetchContentSourcesResult, ParsedSourcePage, SourceMediaType, SourceSearchEvent, WatchSearchScope } from "@/shared/types/watchSources";
 import { getImporterConfig, sourcePageUrl, type ImporterConfig } from "./config";
@@ -17,6 +18,7 @@ import { createSourceRepository, lookupContentSources, type SourceRepository } f
 const RECENT_SNAPSHOT_MS = 50 * 60_000;
 
 interface ContentIdentity {
+  year?: number;
   title: string;
   originalTitle: string;
   imdbId: string | null;
@@ -57,10 +59,10 @@ export class SourceSelectionError extends Error {}
 async function getContentIdentity(id: number, type: SourceMediaType): Promise<ContentIdentity> {
   if (type === "movie") {
     const movie = await getServerMovieDetails(id, 8_000);
-    return { title: movie.title, originalTitle: movie.original_title, imdbId: movie.imdb_id || null };
+    return { year: Number(movie.release_date?.slice(0, 4)) || undefined, title: movie.title, originalTitle: movie.original_title, imdbId: movie.imdb_id || null };
   }
   const [show, external] = await Promise.all([getServerTVShowDetails(id, 8_000), getServerTVExternalIds(id, 8_000).catch(() => null)]);
-  return { title: show.name, originalTitle: show.original_name, imdbId: external?.imdb_id || null };
+  return { year: Number(show.first_air_date?.slice(0, 4)) || undefined, title: show.name, originalTitle: show.original_name, imdbId: external?.imdb_id || null };
 }
 
 /** Import only verified candidates for the requested TMDB title; never run a global batch. */
@@ -68,6 +70,7 @@ export async function fetchContentSources(
   contentId: number, contentType: SourceMediaType, sourceUrl?: string,
   config: ImporterConfig = getImporterConfig(), dependencies?: ContentImportDependencies,
   onEvent?: (event: SourceSearchEvent) => void, shared: SearchLookups = {},
+  extraSearch?: (imdbId: string | null, title: string, season?: number) => string | null,
 ): Promise<FetchContentSourcesResult> {
   const deps = dependencies || { identity: getContentIdentity, lookup: lookupContentSources,
     repository: () => createSourceRepository(catalogProvider(config)),
@@ -131,6 +134,24 @@ export async function fetchContentSources(
       }
     };
     const scoped = scopedSearch();
+    // Supplemental discovery shares the same origin, title, and page identity checks.
+    const extraPath = provider === "4khdhub" && config.yoru && identity.year && process.env.WATCH_NUVIO_RUNTIME !== "false"
+      ? "/?s=" + encodeURIComponent(`${identity.title} ${identity.year}`)
+      : extraSearch?.(identity.imdbId, identity.title, scope?.season);
+    const pluginPost = async (html: string) => {
+      const post = await yoruCatalogPost(config, html, { tmdbId: contentId, type: contentType,
+        title: identity.title, year: identity.year, imdbId: identity.imdbId, ...scope }, signal);
+      if (post && matchesTitle(post)) candidates.add(post);
+    };
+    const extra = extraPath ? fetchDocument(config.baseUrl + extraPath, config.baseUrl, {},
+      { signal: AbortSignal.timeout(5_000) })
+      .then(async result => {
+        const html = result.html ?? "";
+        await pluginPost(html);
+        return discoverCatalogPages(html, config).filter(matchesTitle);
+      })
+      .catch(() => []) : [];
+
     if (provider === "hdhub") {
       const archive = await deps.archive(config, repository, fetchDocument, Math.min(started + 90_000, started + config.budgetMs - 60_000));
       errors += archive.errors;
@@ -151,10 +172,12 @@ export async function fetchContentSources(
         try {
           const document = await fetchDocument(`${config.baseUrl}/?s=${encodeURIComponent(title)}`, config.baseUrl);
           discoverCatalogPages(document.html || "", config).filter(matchesTitle).forEach((url) => candidates.add(url));
+          if (provider === "uhdmovies" && title === identity.title) await pluginPost(document.html || "");
         } catch { errors++; }
       }
     }
     await scoped;
+    for (const url of await extra) candidates.add(url);
     // Recent releases supplement the archive until its sitemap catches up. The
     // scheduled importer snapshots these pages; reuse a fresh snapshot instead of
     // fetching them again for every viewer.

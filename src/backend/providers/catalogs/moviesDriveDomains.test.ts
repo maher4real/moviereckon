@@ -18,7 +18,8 @@ describe("MoviesDrive domain rotation", () => {
     vi.stubGlobal("fetch", fetch);
     const document = createMoviesDriveFetcher("catalog");
     expect(await document(`${base}/weapons-2025/`, base, { etag: '"old"' })).toMatchObject({ finalUrl: `${moved}/weapons-2025/`, etag: null });
-    expect(fetch.mock.calls[0][1].headers["If-None-Match"]).toBe('"old"');
+    expect(fetch.mock.calls[0][0]).toBe("https://new8.moviesdrive.cyou/weapons-2025/");
+    expect(fetch.mock.calls[0][1].headers["If-None-Match"]).toBeUndefined();
     expect(fetch.mock.calls[1][1].headers["If-None-Match"]).toBeUndefined();
     await document(`${base}/another-2025/`, base, { etag: '"old"' });
     expect(fetch.mock.calls[2][0]).toBe(`${moved}/another-2025/`);

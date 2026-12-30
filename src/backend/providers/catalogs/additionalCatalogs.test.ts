@@ -41,6 +41,14 @@ describe("Movies4U and RogMovies catalogs", () => {
     expect(discoverAdditionalPages(`<div class="movies-grid"><a href="${rogPath}">Movie</a><a href="/category/">Category</a></div>`, rog))
       .toEqual([rog.baseUrl + rogPath]);
   });
+  it("accepts current release slugs and keeps the saved Movies4U origin", () => {
+    const path = "/weapons-2025-web-dl-full-movie/";
+    const urls = discoverAdditionalPages(`<article class="post">
+      <a href="https://new12.movies4u.garden${path}">Film</a>
+      <a href="/how-to-download/">Help</a><a href="/category/films/">Category</a></article>`, movie);
+    expect(urls).toEqual([movie.baseUrl + path]);
+    expect(sourcePageUrl(urls[0], movie)).toBe(urls[0]);
+  });
   it("paginates the real Movies4U search without executing scripts", async () => {
     const fetchDocument = vi.fn().mockResolvedValueOnce(response(`<article class="post"><a href="${moviePath}">Movie</a></article>
       <div class="navigation"><a onclick="javascript:list_submit(2); return(false)">2</a></div>`)).mockResolvedValueOnce(response('<section class="site-main">No further results</section>'));

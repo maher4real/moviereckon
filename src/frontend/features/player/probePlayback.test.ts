@@ -32,6 +32,30 @@ describe("browser stream verification", () => {
     media.dispatchEvent(new Event("timeupdate"));
     expect(await result).toEqual([source]);
   });
+  it("requires decoded audio and displayed frames before accepting Matroska", async () => {
+    const media = setup();
+    let audio = 0, frames = 0;
+    Object.defineProperties(media, {
+      webkitAudioDecodedByteCount: { get: () => audio },
+      getVideoPlaybackQuality: { value: () => ({ totalVideoFrames: frames, droppedVideoFrames: 1 }) },
+    });
+    const mkv = { ...source, format: "mkv" as const };
+    const result = probePlayback([mkv], new AbortController().signal);
+    media.dispatchEvent(new Event("playing"));
+    media.currentTime = 0.6;
+    frames = 5;
+    media.dispatchEvent(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(media.pause).not.toHaveBeenCalled();
+    frames = 1;
+    audio = 500;
+    media.dispatchEvent(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(media.pause).not.toHaveBeenCalled();
+    frames = 8;
+    media.dispatchEvent(new Event("timeupdate"));
+    expect(await result).toEqual([mkv]);
+  });
   it("releases the media immediately on cancellation", async () => {
     const media = setup();
     const controller = new AbortController();

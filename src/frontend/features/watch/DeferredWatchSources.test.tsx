@@ -166,6 +166,21 @@ describe("watch source popup", () => {
     vi.restoreAllMocks();
   });
 
+  it("offers a verified AVC/AAC Matroska file for the selected episode only", async () => {
+    const file = { url: "https://media.example/episode", filename: "Example.S01E02.1080p.AAC.x264.mkv",
+      contentType: "video/x-matroska", sizeBytes: 1234, checkedAt: new Date().toISOString(), expiresAt: null };
+    client.setQueryData(["directory-files", "tv", 421, "1", "2"], [
+      { ...file, url: "https://media.example/unsupported", filename: "Example.S01E02.720p.DTS.x265.mkv" }, file,
+    ]);
+    render(<QueryClientProvider client={client}><DeferredWatchSources contentId={421} title="Example" contentType="tv"
+      season={1} episode={2} seasonGuide={[{ season_number: 1, episode_count: 3 }]} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Watch series" }));
+    await screen.findByRole("tab", { name: /Watch/ });
+    showTab(/Watch/);
+    fireEvent.click(await screen.findByRole("button", { name: /Play Server 1 here/ }));
+    expect(await screen.findByTestId("videojs-player")).toHaveTextContent(file.url);
+  });
+
   it("refreshes once, then falls back to another verified link for the same episode", async () => {
     const first = { ...link, id: "first", scope: "episode" as const, season: 1, episode: 1 };
     const second = { ...first, id: "second", url: "https://hdstream4u.com/file/abcdefgh2345" };

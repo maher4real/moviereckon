@@ -1,6 +1,13 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  outputFileTracingIncludes: {
+    "/api/watch-sources/{files,fetch}": [
+      "./scripts/nuvio-runner.cjs", "./scripts/yoru-*.local",
+      "./node_modules/quickjs-emscripten-core/{package.json,dist/*.js}",
+      "./node_modules/@jitl/quickjs-*/{package.json,dist/*.js,dist/*.cjs}",
+    ],
+  },
   serverExternalPackages: ["@grpc/grpc-js", "@grpc/proto-loader"],
   images: {
     formats: ["image/avif", "image/webp"],

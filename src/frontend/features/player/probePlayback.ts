@@ -19,6 +19,8 @@ async function advances(source: DirectMediaSource, mse: boolean, signal: AbortSi
   const Hls = source.format === "hls" && mse ? (await import("hls.js")).default : null;
   if (signal.aborted) return false;
   const media = document.createElement("video");
+  const decodedAudio = () => (media as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
+  if (source.format === "mkv" && typeof decodedAudio() !== "number") return false;
   media.muted = true;
   media.playsInline = true;
   media.preload = "auto";
@@ -36,6 +38,10 @@ async function advances(source: DirectMediaSource, mse: boolean, signal: AbortSi
       let start: number | undefined;
       media.onplaying = () => { start ??= media.currentTime; };
       media.ontimeupdate = () => {
+        if (source.format === "mkv") {
+          const frames = media.getVideoPlaybackQuality?.();
+          if (!frames || frames.totalVideoFrames <= frames.droppedVideoFrames || !(Number(decodedAudio()) > 0)) return;
+        }
         if (start !== undefined && !media.paused && !media.seeking && media.readyState >= 2 &&
             media.videoWidth > 0 && media.currentTime > start + 0.35) resolve(true);
       };

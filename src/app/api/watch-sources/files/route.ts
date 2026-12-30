@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { getServerMovieDetails, getServerTVExternalIds, getServerTVShowDetails } from "@/backend/providers/tmdb/tmdbServer";
-import { findDirectoryFiles } from "@/backend/providers/files/directoryFiles";
-import { findAddonFiles } from "@/backend/providers/files/addonFiles";
+import { searchFiles } from "@/backend/providers/core/files";
 import type { ResolvedDownload } from "@/shared/types/watchSources";
 import { getUserFromRequest } from "@/backend/services/auth/auth";
 import { consumeRateLimit } from "@/backend/middleware/rate-limit";
@@ -25,37 +24,19 @@ export async function GET(request: Request) {
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
   const json = (files: ResolvedDownload[]) =>
     Response.json({ files }, { headers: { "Cache-Control": "private, no-store" } });
-  type Selection = Parameters<typeof findDirectoryFiles>[1];
-  // Both finders read the 111477 catalog: the add-on through browser-playable mirrors,
-  // the directory through its own file host. List add-on files first and show a file
-  // found by both only once.
-  const find = async (titles: string[], imdbId: string | null | undefined, selection: Selection) => {
-    const [addon, directory] = await Promise.all([
-      findAddonFiles(imdbId, titles, selection, signal).catch(() => []),
-      findDirectoryFiles(titles, selection, signal).catch(() => []),
-    ]);
-    const seen = new Set<string>();
-    return [...addon, ...directory].filter((file) => {
-      const key = `${file.filename.toLowerCase()}:${file.sizeBytes ?? file.url}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  };
-
   if (data.type === "movie") {
     const movie = await getServerMovieDetails(data.id, 4_000);
     const releaseYear = Number(movie.release_date?.slice(0, 4));
     if (!releaseYear) return json([]);
-    return json(await find([movie.title, movie.original_title], movie.imdb_id, {
+    return json(await searchFiles({ tmdbId: data.id, titles: [movie.title, movie.original_title], imdbId: movie.imdb_id, selection: {
       scope: "movie", season: null, episode: null, releaseYear, codec: null, resolution: null,
-    }));
+    } }, signal));
   }
 
   const [show, external] = await Promise.all([getServerTVShowDetails(data.id, 4_000), getServerTVExternalIds(data.id, 4_000).catch(() => null)]);
   const season = show.seasons?.find((entry) => entry.season_number === data.season);
   if (!season || data.episode > season.episode_count) return json([]);
-  return json(await find([show.name, show.original_name], external?.imdb_id, {
+  return json(await searchFiles({ tmdbId: data.id, titles: [show.name, show.original_name], imdbId: external?.imdb_id, selection: {
     scope: "episode", season: data.season, episode: data.episode, releaseYear: null, codec: null, resolution: null,
-  }));
+  } }, signal));
 }

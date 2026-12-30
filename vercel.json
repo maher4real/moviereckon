@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "crons": [{ "path": "/api/cron/provider-manifests", "schedule": "15 3 * * *" }],
   "fluid": true,
   "outputDirectory": ".next",
   "functions": {

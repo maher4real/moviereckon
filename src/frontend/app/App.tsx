@@ -74,6 +74,7 @@ const Series = lazy(routeLoaders.series);
 const InfoPage = lazy(routeLoaders.infoPage);
 const ForgotPassword = lazy(routeLoaders.forgotPassword);
 const ResetPassword = lazy(routeLoaders.resetPassword);
+const ProviderAdmin = lazy(() => import("@/frontend/features/watch/ProviderAdmin"));
 const Landing = lazy(routeLoaders.landing);
 // Signed-in only (renders nothing for visitors) and pulls in dnd-kit, the vaul
 // drawer and several Radix menus, so keep it out of the shared entry chunk.
@@ -306,6 +307,7 @@ const App = ({
                           <Route path="/movie/:id" element={<ProtectedRoute><MovieDetail /></ProtectedRoute>} />
                           <Route path="/tv/:id" element={<ProtectedRoute><TVDetail /></ProtectedRoute>} />
                           <Route path="/person/:id" element={<ProtectedRoute><PersonDetail /></ProtectedRoute>} />
+                          <Route path="/admin/providers" element={<ProtectedRoute requiredRole="admin"><ProviderAdmin /></ProtectedRoute>} />
                           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
                           <Route path="/profile/edit" element={<ProtectedRoute><ProfileEdit /></ProtectedRoute>} />
                           <Route path="/reckon" element={<ProtectedRoute><OnboardingGate><Reckon /></OnboardingGate></ProtectedRoute>} />

@@ -1,3 +1,4 @@
+import { isMovies4uPost } from "@/backend/providers/catalogs/movies4uPath";
 import "server-only";
 import type { WatchCatalogProvider } from "@/shared/types/watchSources";
 import { publicLink } from "./parser";
@@ -6,6 +7,7 @@ import { catalogOriginAllowed } from "@/backend/providers/catalogs/catalogDomain
 export interface ImporterConfig {
   baseUrl: string;
   provider?: WatchCatalogProvider;
+  yoru?: boolean;
   batchSize: number;
   concurrency: number;
   discoveryPages: number;
@@ -41,7 +43,7 @@ export function sourcePageUrl(value: string, config: ImporterConfig): string {
     url.host = new URL(config.baseUrl).host;
   }
   if (!url || url.origin !== config.baseUrl || url.search || url.hash ||
-      !(config.provider === "movies4u" ? /^\/\d+-[^/]+\.html$/ : /^\/[^/]+\/$/).test(url.pathname)) throw new Error("Source page must be on the configured catalog origin with a single post path");
+      !(config.provider === "movies4u" ? isMovies4uPost(url.pathname) : /^\/[^/]+\/$/.test(url.pathname))) throw new Error("Source page must be on the configured catalog origin with a single post path");
   return url.href;
 }
 

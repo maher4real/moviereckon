@@ -1,3 +1,5 @@
+import { hostScore } from "./hostScore";
+export { hostScore } from "./hostScore";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { checkWatchLinks, type HostHealth } from "@/frontend/api";
 import { canCheckWatchLink, directMediaFormat, isDirectFileLink, isResolvableDownload, isResolvablePlayer } from "@/shared/lib/watchSources";
@@ -99,15 +101,6 @@ export function linkPriority(link: WatchSourceLink, tab: WatchLinkPriority) {
   const file = isResolvableDownload(link) || isDirectFileLink(link.url);
   if (tab === "download") return file ? 2 : 0;
   return single && (!!directMediaFormat(link.url) || isResolvablePlayer(link)) ? 2 : single && file ? 1 : 0;
-}
-
-/**
- * Success rate with a neutral prior, so a host with no history ranks in the middle.
- * A host counts as failing once it has enough recent checks and almost none passed.
- */
-export function hostScore(health: HostHealth | undefined, host: string) {
-  const { ok = 0, fail = 0 } = health?.[host] ?? {};
-  return { rate: (ok + 1) / (ok + fail + 2), failing: ok + fail >= 6 && ok / (ok + fail) < 0.15 };
 }
 
 /** Resolve only after the containing popup opens; never show candidates while checking. */

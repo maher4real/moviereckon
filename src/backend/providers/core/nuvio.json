@@ -1,0 +1,117 @@
+[
+  {
+    "name": "yoru",
+    "manifest": "https://raw.githubusercontent.com/yoruix/nuvio-providers/refs/heads/main/manifest.json",
+    "scrapers": [
+      {
+        "id": "4khdhub",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "uhdmovies",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "moviesmod",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "dahmermovies",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "hdhub4u",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "moviesdrive",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "d3adlyrocket",
+    "manifest": "https://raw.githubusercontent.com/D3adlyRocket/All-in-One-Nuvio/refs/heads/main/manifest.json",
+    "scrapers": [
+      {
+        "id": "4khdhub",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "dahmermovies",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "hdhub4u",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "moviesdrive",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "moviesmod",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      },
+      {
+        "id": "movies4u",
+        "enabled": true,
+        "supportedTypes": [
+          "movie"
+        ]
+      },
+      {
+        "id": "uhdmovies",
+        "enabled": true,
+        "supportedTypes": [
+          "movie",
+          "tv"
+        ]
+      }
+    ]
+  }
+]
