@@ -28,11 +28,12 @@ export function playableFiles(files: ResolvedDownload[]): DirectMediaSource[] {
   });
 }
 
-export default function InlineWatchOption({ title, selected, alternatives, onClose, progressKey, next }: {
+export default function InlineWatchOption({ title, selected, alternatives, onUnavailable, onClose, progressKey, next }: {
   title: string;
   selected: InlinePlayback;
   alternatives: InlinePlayback[];
   onClose: () => void;
+  onUnavailable?: (key: string) => void;
   /** Identifies this title or episode for resume-where-you-left-off on this device. */
   progressKey?: string;
   /** Offered with a countdown when playback reaches the end. */
@@ -102,6 +103,7 @@ export default function InlineWatchOption({ title, selected, alternatives, onClo
       setSwitched((count) => count + 1);
       return;
     }
+    onUnavailable?.(option.key);
     const scores = playbackServerScores();
     const next = alternatives.filter((candidate) =>
       candidate.scope === selected.scope && !attemptedOptions.current.has(candidate.key),

@@ -71,6 +71,6 @@ All eleven external players in the panel (VidLink, CineSrc, VidSrc.sh, VidZee, V
 | Link checks run in parallel, best quality and healthiest hosts first; dead hosts go last | `useWorkingWatchLinks.ts`, `/api/watch-sources/health` |
 | The 111477 add-on supplies browser-playable files directly | `addonFiles.ts` |
 
-**Index ahead, resolve on demand.** The existing importer already builds a title index in Mongo (`watch_source_pages`, matched to TMDb). It used to run once a day with 20 pages per catalog, so on-demand search did most of the work. It now runs every 30 minutes as a Vercel Schedule (`watch-source-import`), skips catalogs that keep failing, keeps working domains saved, and timestamps its recent-posts snapshots so on-demand search reuses them (see `docs/watch-source-importer.md`, "Title index"). What still happens while the viewer waits is each catalog's own title search and fetching the matching post pages.
+**On-demand discovery.** The watch panel searches the selected title and reuses MongoDB snapshots. Bulk catalog indexing and media audits are manual to avoid recurring CPU use. See [Watch source importer](watch-source-importer.md).
 
 Possible further step: pre-import posts for titles that are trending or recently opened, so even the first viewer's search is a Mongo lookup.

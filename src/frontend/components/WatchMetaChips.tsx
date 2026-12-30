@@ -1,4 +1,4 @@
-import { AudioLines } from "lucide-react";
+import { AudioLines, Clapperboard, Cpu, FileVideo, HardDrive, MonitorPlay, Palette, Tv } from "lucide-react";
 import type { WatchSourceLink } from "@/shared/types/watchSources";
 import { cn } from "@/shared/lib/utils";
 
@@ -25,7 +25,7 @@ export function QualityHeading({ link, className }: { link: WatchSourceLink; cla
   const tier = qualityTier(link);
   const quality = link.quality || "Standard";
   return <p className={cn("flex items-baseline gap-2", className)}>
-    <span className="text-lg font-bold leading-none tracking-tight">{quality}</span>
+    <span className="text-base font-bold leading-none tracking-tight">{quality}</span>
     {tier && tier !== quality && <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
       tier === "4K UHD" ? "bg-amber-400/15 text-amber-300" : tier === "Full HD" || tier === "QHD" ? "bg-sky-400/15 text-sky-300" : "bg-foreground/10 text-muted-foreground")}>{tier}</span>}
   </p>;
@@ -35,8 +35,16 @@ const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slic
 
 export function WatchSpecChips({ specs }: { specs: string[] }) {
   if (!specs.length) return null;
-  return <ul className="flex flex-wrap gap-1.5">
-    {specs.map((chip) => <li key={chip} className="rounded-md bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-foreground/75 ring-1 ring-inset ring-border/60">{chip}</li>)}
+  return <ul className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-foreground/80">
+    {specs.map((chip) => {
+      const Icon = /[KMGT]i?B$/i.test(chip) ? HardDrive : /^S(\d|eason)/.test(chip) ? Tv :
+        /bit|HDR|SDR/i.test(chip) ? Palette : /^\d+p$|4K/i.test(chip) ? MonitorPlay :
+        /^(H\.?26|x26|AV1|HEVC|AVC|VP9)/i.test(chip) ? Cpu : /AAC|DTS|Atmos|DDP/i.test(chip) ? AudioLines :
+        /WEB|BluRay/i.test(chip) ? Clapperboard : FileVideo;
+      return <li key={chip} className="flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
+        <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{chip}
+      </li>;
+    })}
   </ul>;
 }
 
@@ -46,13 +54,13 @@ export default function WatchMetaChips({ link, skip = [], className }: { link: W
     .filter((value): value is string => !!value && !skip.includes(value)))];
   const languages = [...new Set((link.languages || []).filter((value) => !!value && !skip.includes(value)).map(capitalize))];
   if (!specs.length && !languages.length) return null;
-  return <div className={cn("min-w-0 space-y-1.5", className)}>
+  return <div className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", className)}>
     <WatchSpecChips specs={specs} />
     {languages.length > 0 && <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       <AudioLines className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span className="sr-only">Audio:</span>
-      <span className="truncate" title={languages.join(", ")}>{languages.join(" · ")}</span>
-      {languages.length > 1 && <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 text-[10px] font-semibold uppercase tracking-wider">{languages.length > 2 ? "Multi" : "Dual"} audio</span>}
+      <span className="break-words" title={languages.join(", ")}>{languages.join(" · ")}</span>
+      {languages.length > 1 && <span className="hidden shrink-0 rounded bg-foreground/[0.06] sm:inline px-1.5 text-[10px] font-semibold uppercase tracking-wider">{languages.length > 2 ? "Multi" : "Dual"} audio</span>}
     </p>}
   </div>;
 }

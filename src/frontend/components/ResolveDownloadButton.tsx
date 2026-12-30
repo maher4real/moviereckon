@@ -53,17 +53,17 @@ export default function ResolveDownloadButton({ link, identity, hideScope = fals
   }
   const scope = link.scope === "episode" ? `S${link.season} E${link.episode}` : link.scope === "season" ? `Season ${link.season} pack` : "";
   const label = [scope, link.quality || "Standard", link.codec].filter(Boolean).join(" · ");
-  return <div className={cn("min-w-0 space-y-3", className)}>
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0 flex-1 space-y-2">
+  return <div className={cn("min-w-0 space-y-1.5", className)}>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+      <div className="contents">
         <QualityHeading link={link} />
-        <WatchMetaChips link={link} skip={[link.quality, available.some((file) => file.sizeBytes) ? link.size : null, hideScope ? watchLinkScope(link) : null]} />
+        <WatchMetaChips className="col-span-2 row-start-2" link={link} skip={[link.quality, available.some((file) => file.sizeBytes) ? link.size : null, hideScope ? watchLinkScope(link) : null]} />
       </div>
       {files.length ? <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => void resolve()}
-        className="min-h-9 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground" aria-label={`Get link: ${label}`} title="Get a fresh link">
+        className="col-start-2 row-start-1 min-h-9 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground" aria-label={`Get link: ${label}`} title="Get a fresh link">
         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Refresh
       </Button> : <Button type="button" disabled={pending} onClick={() => void resolve()}
-        className="min-h-11 shrink-0 gap-2 rounded-lg" aria-label={`Get link: ${label}`}>
+        className="col-start-2 row-start-1 min-h-11 shrink-0 gap-2 rounded-lg" aria-label={`Get link: ${label}`}>
         <Download className="h-4 w-4" aria-hidden="true" />{pending ? "Getting ready…" : "Get link"}
       </Button>}
     </div>
@@ -74,10 +74,10 @@ export default function ResolveDownloadButton({ link, identity, hideScope = fals
     {files.length > 0 && available.length === 0 && <p role="status" className="text-sm text-muted-foreground">This link expired. Refresh for a fresh one.</p>}
     {available.length > 0 && <div className="space-y-2">
       <p role="status" className="sr-only">Ready to download.</p>
-      {available.map((file, index) => <div key={file.url} className="space-y-2">
-        <WatchSpecChips specs={fileSpecs(file).filter((spec) => ![link.quality, ...(link.formats ?? [])].some((value) => value?.toLowerCase() === spec.toLowerCase()))} />
+      {available.map((file, index) => <div key={file.url} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/50 pt-1.5">
+        <div className="min-w-0 flex-1 basis-28"><WatchSpecChips specs={fileSpecs(file).filter((spec) => ![link.quality, ...(link.formats ?? [])].some((value) => value?.toLowerCase() === spec.toLowerCase()))} /></div>
         <a href={file.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-          className="group flex min-h-12 w-full items-center gap-3 rounded-lg bg-primary px-4 py-2.5 text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+          className="group ml-auto flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-primary-foreground shadow-sm shadow-primary/20 transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
           <Download className="h-4 w-4 shrink-0 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
           <span className="text-sm font-semibold">Download{available.length > 1 ? ` · Option ${index + 1}` : ""}</span>
         </a>
@@ -91,7 +91,7 @@ function ExpiryNote({ expiresAt, now }: { expiresAt: string; now: number }) {
   const minutes = Math.max(0, Math.round((Date.parse(expiresAt) - now) / 60_000));
   const soon = minutes < 10;
   const at = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return <p className={cn("flex items-center gap-1.5 text-xs", soon ? "text-amber-400" : "text-muted-foreground")}>
+  return <p className={cn("flex w-full items-center gap-1.5 text-[11px]", soon ? "text-amber-400" : "text-muted-foreground")}>
     <Clock className="h-3.5 w-3.5" aria-hidden="true" />
     {minutes < 1 ? "Expires in under a minute" : minutes < 60 ? `Expires in ${minutes} min` : `Expires at ${at}`}
   </p>;

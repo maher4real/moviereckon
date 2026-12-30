@@ -75,6 +75,7 @@ function startFlight(identity: WatchSourceIdentity, batch: WatchSourceLink[], fo
         const delay = retryAfter(failure);
         if (!delay) throw failure;
         await sleep(delay, controller.signal);
+        controller.signal.throwIfAborted();
         await waitForBudget(controller.signal);
         return request();
       });
@@ -109,31 +110,6 @@ export function hostScore(health: HostHealth | undefined, host: string) {
   return { rate: (ok + 1) / (ok + fail + 2), failing: ok + fail >= 6 && ok / (ok + fail) < 0.15 };
 }
 
-/**
- * Check a few of the best links ahead of time (e.g. the next episode) so they are
- * already verified when the viewer gets there. Uses the same cache, shared
- * requests and request budget as the hook; never retries or reports errors.
- */
-export function prewarmWatchLinks(links: WatchSourceLink[], identity: WatchSourceIdentity, limit = 8) {
-  const now = Date.now();
-  const pending = links.filter(canCheckWatchLink)
-    .filter((link) => { const key = keyFor(identity, link); return !fresh(cache.get(key), now) && !flights.has(key); })
-    .sort((a, b) => (b.resolution ?? 0) - (a.resolution ?? 0)).slice(0, limit);
-  for (let offset = 0; offset < pending.length; offset += BATCH_SIZE) {
-    // Prefetching is optional: skip rather than wait when the budget is used up.
-    if (takeBudget() !== 0) return;
-    const batch = pending.slice(offset, offset + BATCH_SIZE);
-    const flight = startFlight(identity, batch, false);
-    flight.refs += 1;
-    void flight.promise.then((result) => {
-      for (const link of batch) {
-        const check = result.find((item) => item.linkId === link.id && item.url === link.url);
-        remember(keyFor(identity, link), check && fresh(check, Date.now()) ? check : unavailable(link));
-      }
-    }, () => {}).finally(() => { flight.refs -= 1; });
-  }
-}
-
 /** Resolve only after the containing popup opens; never show candidates while checking. */
 export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchSourceIdentity, paused = false, health?: HostHealth,
   /** Check links for the tab the viewer is on before the others. */
@@ -153,11 +129,28 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
   const [now, setNow] = useState(Date.now);
   const [cycle, nextCycle] = useReducer((value: number) => value + 1, 0);
   const inputKey = JSON.stringify({ identity, priority, links: links.filter(canCheckWatchLink) });
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  const renewed = useRef(false);
   useEffect(() => {
-    if (paused) {
+    const onVisibility = () => { setHidden(document.hidden); setNow(Date.now()); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  useEffect(() => { renewed.current = false; }, [inputKey, hidden, paused]);
+  // Hide stale actions even after automatic checks stop, without ticking every second.
+  useEffect(() => {
+    if (hidden) return;
+    const expiry = Math.min(...Object.values(checks)
+      .filter((check) => check.available && fresh(check, now))
+      .map((check) => Date.parse(check.validUntil)));
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [checks, now, hidden]);
+  useEffect(() => {
+    if (paused || hidden) {
       setPending(false);
-      const clock = setInterval(() => setNow(Date.now()), 1000);
-      return () => clearInterval(clock);
+      return;
     }
     const input = JSON.parse(inputKey) as { identity?: WatchSourceIdentity; priority?: WatchLinkPriority; links: WatchSourceLink[] };
     if (!input.identity || !input.links.length) { setChecks({}); setCheckedCount(0); setError(false); setPending(false); return; }
@@ -263,19 +256,26 @@ export function useWorkingWatchLinks(links: WatchSourceLink[], identity?: WatchS
       ]);
       if (!controller.signal.aborted) {
         forceNext.current = false; setPending(false);
-        const expiry = Math.min(Date.now() + 120_000, ...Object.values(current).map((check) => Date.parse(check.validUntil)));
-        retryTimer = setTimeout(nextCycle, Math.max(1000, expiry - Date.now()));
+        // Renew expiring options once. An idle panel must not poll forever.
+        const expiry = Math.min(...Object.values(current).filter((check) => check.available)
+          .map((check) => Date.parse(check.validUntil)));
+        if (!renewed.current && Number.isFinite(expiry)) {
+          retryTimer = setTimeout(() => {
+            renewed.current = true;
+            nextCycle();
+          }, Math.max(1000, expiry - Date.now()));
+        }
       }
     };
     void run();
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => { controller.abort(); held.forEach(release); clearTimeout(retryTimer); clearInterval(clock); };
-  }, [inputKey, cycle, paused]);
+    return () => { controller.abort(); held.forEach(release); clearTimeout(retryTimer); };
+  }, [inputKey, cycle, paused, hidden]);
   const confirmed = identity ? links.flatMap((link) => {
     const key = keyFor(identity, link), check = checks[key];
     return check?.available && fresh(check, now) ? [{ link, check, order: arrival[key] ?? Number.MAX_SAFE_INTEGER }] : [];
   }).sort((a, b) => a.order - b.order).map(({ link, check }) => ({ link, check })) : [];
   const refresh = () => {
+    renewed.current = false;
     forceNext.current = true;
     links.forEach((link) => cache.delete(keyFor(identity, link)));
     arrivalOrder.current.clear(); setArrival({});

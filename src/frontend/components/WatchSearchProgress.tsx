@@ -24,7 +24,7 @@ export default function WatchSearchProgress({ phase, label, value, max, found }:
   const activeStep = phase === "search" ? 0 : 1;
   const ariaLabel = phase === "search" ? "Searching catalogs" : "Checking links";
   return <div className="min-w-0 flex-1 space-y-2.5">
-    <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider">
+    <div className="flex flex-wrap items-center gap-1.5 text-[10px] sm:gap-3 sm:text-[11px] font-semibold uppercase tracking-wider">
       {steps.map((step, index) => <span key={step.phase} className={cn("flex items-center gap-1.5",
         index < activeStep ? "text-foreground/70" : index === activeStep ? "text-primary" : "text-muted-foreground/60")}>
         <span className={cn("flex h-4 w-4 items-center justify-center rounded-full text-[10px] tabular-nums",

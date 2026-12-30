@@ -142,6 +142,36 @@ describe("working-only source lists", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
     expect(hook.result.current.confirmed).toEqual([]); expect(mocks.check).toHaveBeenCalledTimes(2);
   });
+  it("bounds idle retries and allows explicit refresh after expiry", async () => {
+    vi.useFakeTimers();
+    mocks.check.mockImplementation(async () => [result(base, true, 2)]);
+    const hook = renderHook(() => useWorkingWatchLinks([base], identity()));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.confirmed).toEqual([]);
+    await act(async () => hook.result.current.refresh());
+    expect(mocks.check).toHaveBeenCalledTimes(3);
+  });
+  it("does not poll failed links while a panel sits idle", async () => {
+    vi.useFakeTimers();
+    mocks.check.mockImplementation(async () => [result(base, false, 2)]);
+    renderHook(() => useWorkingWatchLinks([base], identity()));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.check).toHaveBeenCalledOnce();
+  });
+  it("waits for a hidden tab to become visible before checking links", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      mocks.check.mockResolvedValue([result()]);
+      const hook = renderHook(() => useWorkingWatchLinks([base], identity()));
+      expect(mocks.check).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await waitFor(() => expect(hook.result.current.confirmed).toHaveLength(1));
+    } finally { hidden.mockRestore(); }
+  });
   it("hides newly failed actions and never treats an endpoint error as success", async () => {
     mocks.check.mockResolvedValueOnce([result()]);
     const hook = renderHook(() => useWorkingWatchLinks([base], identity()));

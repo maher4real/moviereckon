@@ -124,6 +124,16 @@ describe("Video.js watch player on TV browsers", () => {
     expect(picker).toHaveValue("1");
   });
 
+  it("recovers if a stream says playing but its timeline freezes silently", async () => {
+    const { media, onFailure } = renderPlayer(false);
+    await act(async () => { vi.advanceTimersByTime(0); });
+    fireEvent.loadedMetadata(media);
+    fireEvent.play(media);
+    fireEvent.playing(media);
+    await act(async () => { vi.advanceTimersByTime(16_000); });
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(mp4.url);
+  });
+
   it("reports a start once playback advances after the playing event", () => {
     const started = vi.fn();
     const positionRef = { current: { time: 12, paused: false, muted: false, volume: 1, rate: 1 } };

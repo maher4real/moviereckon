@@ -149,7 +149,7 @@ Live app: `https://moviereckon.vercel.app/`
 - TMDB API
 - Cloudflare Turnstile (captcha)
 
-The automatic quality/watch-link importer and its content lookup API are described
+The on-demand watch-link importer and its content lookup API are described
 in [Watch source importer](docs/watch-source-importer.md).
 
 ## Architecture

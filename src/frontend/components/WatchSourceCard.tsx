@@ -20,18 +20,18 @@ export default function WatchSourceCard({ link, skip = [], badge, actions, child
   className?: string;
   server?: number;
 }) {
-  return <li className={cn("watch-card-enter min-w-0 rounded-xl border border-border/60 bg-card/50 p-4 transition-colors duration-200 hover:border-border focus-within:border-primary/60 focus-within:bg-card/80", className)}>
-    {server !== undefined && <p className="mb-2 text-xs font-medium text-muted-foreground">Server {server}</p>}
-    {children ?? <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-      <div className="min-w-0 flex-1 space-y-2">
+  return <li className={cn("watch-card-enter min-w-0 rounded-xl border border-border/60 bg-card/50 px-3 py-2.5 transition-colors duration-200 hover:border-border focus-within:border-primary/60 focus-within:bg-card/80", className)}>
+    {server !== undefined && <p className="sr-only">Server {server}</p>}
+    {children ?? <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+      <div className="contents">
         <div className="flex flex-wrap items-center gap-2">
           {link && <QualityHeading link={link} />}
           {badge && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-400">
             <CircleCheck className="h-3 w-3" aria-hidden="true" />{badge}</span>}
         </div>
-        {link && <WatchMetaChips link={link} skip={[link.quality, ...skip]} />}
+        {link && <WatchMetaChips className="col-span-2 row-start-2" link={link} skip={[link.quality, ...skip]} />}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap gap-2 [&>*]:flex-1 sm:flex-col sm:items-stretch sm:[&>*]:flex-none">{actions}</div>}
+      {actions && <div className="col-start-2 row-start-1 flex shrink-0 flex-wrap gap-2 [&>*]:flex-1 sm:flex-col sm:items-stretch sm:[&>*]:flex-none">{actions}</div>}
     </div>}
   </li>;
 }

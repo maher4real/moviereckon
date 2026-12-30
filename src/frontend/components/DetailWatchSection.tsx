@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Download, Play, RefreshCw, SkipForward, TriangleAlert } from "lucide-react";
+import { CircleCheck, Download, ExternalLink, Play, RefreshCw, SkipForward, TriangleAlert } from "lucide-react";
 import { contentSourceLinks, directMediaFormat, episodeSourceLinks, isDirectFileLink, isResolvableDownload, isResolvablePlayer, PLAYBACK_HANDOFF_TTL_MS } from "@/shared/lib/watchSources";
-import { WATCH_EMBED_BASE } from "@/shared/lib/watchEmbeds";
+import { usePlayableOptions } from "@/frontend/hooks/usePlayableOptions";
 import { useWatchSources, watchSourcesQueryKey } from "@/frontend/hooks/useWatchSources";
 import { fetchWithAuth } from "@/frontend/lib/api/http";
 import { getHostHealth, searchWatchLinks } from "@/frontend/lib/mongodbClient";
@@ -13,7 +13,7 @@ import { Button } from "./ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import AlternateWatchPlayers, { alternateWatchUrls, watchPlayerOpensAds } from "./AlternateWatchPlayers";
 import InlineWatchOption, { playableFiles, type InlinePlayback } from "./InlineWatchOption";
-import { prewarmWatchLinks, useWorkingWatchLinks } from "@/frontend/hooks/useWorkingWatchLinks";
+import { useWorkingWatchLinks } from "@/frontend/hooks/useWorkingWatchLinks";
 import ResolveDownloadButton, { fileSpecs } from "./ResolveDownloadButton";
 import { WatchSpecChips } from "./WatchMetaChips";
 import WatchSearchProgress from "./WatchSearchProgress";
@@ -28,7 +28,7 @@ function searchedAgo(at: string) {
 }
 
 interface EpisodeGroup { key: string; label: string; order: number[]; links: WatchSourceLink[] }
-type WatchSelection = InlinePlayback | { key: string; embedUrl: string };
+
 
 /** Bucket series links by episode (then ranges, season packs, full series) in viewing order. */
 function groupByEpisode(links: WatchSourceLink[], seasonSelected: boolean): EpisodeGroup[] {
@@ -70,17 +70,17 @@ function LinkList({ links, groupBy, className, renderLink }: {
 export default function DetailWatchSection({ contentId, contentType, title, releaseYear, season, episode, seasonGuide = [] }: DetailWatchProps) {
   const client = useQueryClient();
   const saved = useWatchSources(contentId, contentType);
-  const [activePlayer, setActivePlayer] = useState<WatchSelection | null>(null);
+  const [directPlayer, setDirectPlayer] = useState<InlinePlayback | null>(null);
   const [tab, setTab] = useState<string>("watch");
   const [tv] = useState(() => isTvBrowser());
   const root = useRef<HTMLDivElement>(null);
   const playerPanel = useRef<HTMLDivElement>(null);
-  const playInline = (selection: WatchSelection) => { setPendingScope(null); setActivePlayer(selection); };
-  const closePlayer = () => { setActivePlayer(null); };
-  const playButton = (selection: WatchSelection, server: number, quality?: string | null) =>
-    <Button type="button" className="min-h-11 gap-2 px-5" onClick={() => playInline(selection)}
+  const playInline = (selection: InlinePlayback) => { setPendingScope(null); setDirectPlayer(selection); };
+  const closePlayer = () => { setDirectPlayer(null); };
+  const playButton = (selection: InlinePlayback, server: number, quality?: string | null) =>
+    <Button type="button" className="min-h-10 gap-1.5 px-3" onClick={() => playInline(selection)}
       aria-label={`Play Server ${server} here${quality ? ` · ${quality}` : ""}`}
-      aria-pressed={activePlayer?.key === selection.key}><Play className="h-4 w-4 fill-current" aria-hidden="true" />Play here</Button>;
+      aria-pressed={directPlayer?.key === selection.key}><Play className="h-4 w-4 fill-current" aria-hidden="true" />Play here</Button>;
   const [progress, setProgress] = useState("Finding your next play…");
   const [stopped, setStopped] = useState(false);
   const [catalogProgress, setCatalogProgress] = useState<{ completed: number; total: number }>();
@@ -153,7 +153,8 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
     },
     staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
   });
-  const directoryFiles = directory.data ?? [];
+  const [fileClock, setFileClock] = useState(Date.now);
+  const directoryFiles = (directory.data ?? []).filter((file) => !file.expiresAt || Date.parse(file.expiresAt) > fileClock + 5000);
   const directoryWatch = directoryFiles.filter((file) => ["video/mp4", "video/webm"].includes(file.contentType));
   const hosts = [...new Set(filtered.map((link) => link.host.toLowerCase()))].sort();
   const health = useQuery({
@@ -170,12 +171,12 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
     return files.length ? [[link.id, files] as const] : [];
   }));
   const watchable = (link: WatchSourceLink) => (link.scope === "movie" || link.scope === "episode") && !!(browserFiles.has(link.id) || directMediaFormat(link.url) || isResolvablePlayer(link));
-  const watch = byQuality(confirmed).filter(watchable);
+  const candidates = byQuality(confirmed).filter(watchable);
   const directoryScope = contentType === "movie" ? "movie" : `episode:${selectedSeason}:${selectedEpisode}`;
   const directoryOptions = new Map(directoryWatch.map((file): [string, InlinePlayback] =>
     [file.url, { key: file.url, scope: directoryScope, host: new URL(file.url).hostname, files: playableFiles([file]) }],
   ));
-  const savedOptions = new Map(watch.flatMap((link): [string, InlinePlayback][] => {
+  const savedOptions = new Map(candidates.flatMap((link): [string, InlinePlayback][] => {
     if (link.scope === "episode" && (link.season == null || link.episode == null)) return [];
     const files = browserFiles.get(link.id);
     const check = evidence.get(link.id);
@@ -190,12 +191,18 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
       saved: resolved || download ? { ...identity, linkId: link.id, download } : undefined,
     }]];
   }));
+  const verification = usePlayableOptions([
+    ...Array.from(savedOptions.values(), (option) => ({ ...option, checkedAt: evidence.get(option.key)!.checkedAt })),
+    ...directoryWatch.map((file) => ({ ...directoryOptions.get(file.url)!, checkedAt: file.checkedAt })),
+  ], tab === "watch" && !stopped);
+  const watch = candidates.filter((link) => verification.playable.has(link.id));
+  const verifiedDirectory = directoryWatch.filter((file) => verification.playable.has(file.url));
   // Ordered best quality first; the player falls back through this list on failure.
   const scores = playbackServerScores();
-  const playbackOptions = [...savedOptions.values(), ...directoryOptions.values()].sort((a, b) =>
+  const playbackOptions = [...verification.playable.values()].sort((a, b) =>
     (scores.get(b.host ?? "") ?? 0.5) - (scores.get(a.host ?? "") ?? 0.5));
   // Next episode: the following episode of this season, else the first of the next season.
-  const directPlayer = activePlayer && !("embedUrl" in activePlayer) ? activePlayer : null;
+
   const playing = directPlayer?.scope.match(/^episode:(\d+):(\d+)$/);
   const next = (() => {
     if (!playing) return null;
@@ -206,48 +213,37 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
     return following ? { season: following.season_number, episode: 1 } : null;
   })();
   const nextKey = next ? `episode:${next.season}:${next.episode}` : null;
-  // Search and check the next episode in the background while this one plays.
-  const prefetched = useRef(new Set<string>());
-  useEffect(() => {
-    if (!next || !nextKey || prefetched.current.has(nextKey)) return;
-    prefetched.current.add(nextKey);
-    const scope = { season: next.season, episode: next.episode };
-    void client.prefetchQuery({
-      queryKey: ["watch-source-search", contentType, contentId, String(next.season), String(next.episode)],
-      staleTime: 120_000,
-      queryFn: ({ signal }) => searchWatchLinks({ contentId, contentType, ...scope }, (event) => {
-        const content = event.type === "content" ? event.content : event.type === "complete" ? event.result.content : null;
-        if (content) mergeContent(content, true);
-      }, signal),
-    }).then(() => {
-      const saved = client.getQueryData<ContentWatchSources>(watchSourcesQueryKey(contentId, contentType));
-      prewarmWatchLinks(episodeSourceLinks(contentSourceLinks(saved), next.season, next.episode)
-        .filter((link) => link.scope === "episode"), { contentId, contentType });
-    });
-  });
   // After "Next episode", start that episode's best option as soon as it is verified.
   const [pendingScope, setPendingScope] = useState<string | null>(null);
   const goToNext = () => {
     if (!next) return;
+    setStopped(false);
     setSeason(String(next.season)); setEpisode(String(next.episode)); setCatalogProgress(undefined);
-    setActivePlayer(null); setPendingScope(nextKey);
+    setDirectPlayer(null); setPendingScope(nextKey);
   };
   const nextPlayback = pendingScope ? playbackOptions.find((option) => option.scope === pendingScope) : undefined;
-  if (!activePlayer && nextPlayback) {
+  if (!directPlayer && nextPlayback) {
     setPendingScope(null);
-    setActivePlayer(nextPlayback);
+    setDirectPlayer(nextPlayback);
   }
   const alternateProps = { title, releaseYear, id: contentId, type: contentType, season: selectedSeason, episode: selectedEpisode };
-  const alternateServers = alternateWatchUrls(alternateProps).map((url, index) => ({
-    url, server: watch.length + directoryWatch.length + index + 1, embed: url.startsWith(WATCH_EMBED_BASE),
-  }));
-  const downloads = confirmed.filter((link) => isResolvableDownload(link) || isDirectFileLink(link.url));
-  const directWatchCount = savedOptions.size + directoryOptions.size;
-  const embeddedCount = alternateServers.filter(({ embed }) => embed).length;
-  const watchCount = directWatchCount + embeddedCount;
+  const otherLinks = [...new Set([...working.confirmed.flatMap(({ link, check }) =>
+    !verification.playable.has(link.id) && check.watchUrl?.startsWith("https://") ? [check.watchUrl] : []),
+    ...alternateWatchUrls(alternateProps)])];
+  const downloads = byQuality(confirmed).filter((link) => (isResolvableDownload(link) || isDirectFileLink(link.url)) &&
+    evidence.get(link.id)?.downloads.some((file) => !file.expiresAt || Date.parse(file.expiresAt) > fileClock + 5000));
+  useEffect(() => {
+    const files = [...directoryFiles, ...working.confirmed.flatMap(({ check }) => check.downloads)];
+    const expiry = Math.min(...files.flatMap((file) => file.expiresAt && Date.parse(file.expiresAt) > fileClock + 5000 ?
+      [Date.parse(file.expiresAt) - 5000] : []));
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(() => setFileClock(Date.now()), Math.max(1, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [fileClock, directoryFiles, working.confirmed]);
+  const watchCount = verification.playable.size;
   const downloadCount = downloads.length + directoryFiles.length;
-  const readyCount = tab === "watch" ? directWatchCount : downloadCount;
-  const busy = working.isChecking || search.isFetching || directory.isFetching;
+  const readyCount = tab === "watch" ? watchCount : downloadCount;
+  const busy = verification.checking || working.isChecking || search.isFetching || directory.isFetching;
   // Only problems get a line of copy; a finished search speaks through the results.
   const notice = stopped ? "Search stopped. Available links are shown below." : search.isError ? "Couldn’t finish the search. Give it another go." :
     search.data?.status === "partial" && !readyCount ? "Search coverage was limited. You can search again." :
@@ -261,15 +257,15 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
     root.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus();
   }, [tv]);
   useEffect(() => {
-    if (activePlayer) playerPanel.current?.scrollIntoView?.({ block: "nearest" });
-  }, [activePlayer]);
+    if (directPlayer) playerPanel.current?.scrollIntoView?.({ block: "nearest" });
+  }, [directPlayer]);
   const groupBy = contentType === "tv" ? (rows: WatchSourceLink[]) => groupByEpisode(rows, selectedSeason !== "all") : null;
-  return <div ref={root} className="min-h-0 overflow-y-auto px-5 pb-5 sm:px-6">
-    <div className="sticky top-0 z-10 -mx-5 mb-4 border-b border-border/60 bg-background/95 px-5 py-4 backdrop-blur sm:-mx-6 sm:px-6">
+  return <div ref={root} data-vaul-no-drag data-lenis-prevent className="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 pb-4 sm:px-5">
+    <div className="sticky top-0 z-10 -mx-3 mb-3 border-b border-border/60 bg-background/95 px-3 py-2 backdrop-blur sm:-mx-5 sm:px-5">
       <div className="flex items-center gap-3">
         {busy ? <WatchSearchProgress found={readyCount}
-          phase={working.isChecking ? "check" : search.isFetching ? "search" : "files"}
-          label={working.isChecking ? "Making sure the links work…" : search.isFetching ? progress : "Checking additional files…"}
+          phase={working.isChecking || verification.checking ? "check" : search.isFetching ? "search" : "files"}
+          label={verification.checking ? "Testing video playback…" : working.isChecking ? "Making sure the links work…" : search.isFetching ? progress : "Checking additional files…"}
           value={working.isChecking ? working.checkedCount : search.isFetching ? catalogProgress?.completed : undefined}
           max={working.isChecking ? working.totalCount : search.isFetching ? catalogProgress?.total : undefined} /> :
           <div aria-live="polite" className="min-w-0 flex-1 text-sm">
@@ -278,7 +274,6 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
               <p className="flex items-center gap-2 text-muted-foreground">
                 {readyCount > 0 && <CircleCheck className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />}
                 <span><span className="font-semibold tabular-nums text-foreground">{readyCount}</span> {readyCount === 1 ? "verified option" : "verified options"}
-                  {tab === "watch" && embeddedCount > 0 && <span> · {embeddedCount} {embeddedCount === 1 ? "embedded player" : "embedded players"}</span>}
                   {search.data?.cached && search.data.searchedAt && <span className="text-muted-foreground/70"> · searched {searchedAgo(search.data.searchedAt)}</span>}
                   {!!search.data?.skipped?.length && <span className="text-muted-foreground/70"> · {search.data.skipped.length} offline source{search.data.skipped.length === 1 ? "" : "s"} skipped</span>}</span></p>}
           </div>}
@@ -288,13 +283,13 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
             void client.cancelQueries({ queryKey: directoryKey, exact: true });
             void client.cancelQueries({ queryKey: searchKey, exact: true });
           }}>Stop search</Button>}
-          <Button type="button" variant="outline" size="icon" aria-label="Search again" title="Search again" className="h-9 w-9 shrink-0 rounded-full" disabled={search.isFetching} onClick={() => { setStopped(false); setCatalogProgress(undefined); forceSearch.current = true; working.refresh(); void search.refetch(); if (canSearchDirectory) void directory.refetch(); }}>
+          <Button type="button" variant="outline" size="icon" aria-label="Search again" title="Search again" className="h-9 w-9 shrink-0 rounded-full" disabled={search.isFetching} onClick={() => { setStopped(false); setCatalogProgress(undefined); forceSearch.current = true; working.refresh(); verification.refresh(); void search.refetch(); if (canSearchDirectory) void directory.refetch(); }}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
       </div>
     </div>
-    {contentType === "tv" && <div className="mb-4 space-y-3">
+    {contentType === "tv" && <div className="mb-2 space-y-1">
       <ChoiceChips label="Season" value={selectedSeason} onChange={(value) => { setSeason(value); setEpisode("all"); closePlayer(); setPendingScope(null); setCatalogProgress(undefined); }}
         options={[{ value: "all", label: "All seasons" }, ...seasons.map((value) => ({ value: String(value), label: value === 0 ? "Specials" : `Season ${value}` }))]} />
       {selectedSeason !== "all" && <ChoiceChips compact label="Episode" value={selectedEpisode} onChange={(value) => { setEpisode(value); closePlayer(); setPendingScope(null); setCatalogProgress(undefined); }}
@@ -304,68 +299,62 @@ export default function DetailWatchSection({ contentId, contentType, title, rele
       <TabsList aria-label="Link type" className="grid h-12 w-full grid-cols-2 rounded-xl bg-foreground/[0.04] p-1 ring-1 ring-inset ring-border/60">
         {tabs.map(({ value, label, Icon, count }) => <TabsTrigger key={value} value={value} className="group min-h-10 gap-2 rounded-lg data-[state=active]:bg-card data-[state=active]:shadow-md">
           <Icon className="h-4 w-4 group-data-[state=active]:text-primary" aria-hidden="true" />{label}
-          <span className="min-w-5 rounded-full bg-foreground/10 px-1.5 text-[11px] font-semibold tabular-nums group-data-[state=active]:bg-primary group-data-[state=active]:text-primary-foreground">{count}</span>
+          {count > 0 && <span className="min-w-5 rounded-full bg-foreground/10 px-1.5 text-[11px] font-semibold tabular-nums group-data-[state=active]:bg-primary group-data-[state=active]:text-primary-foreground">{count}</span>}
         </TabsTrigger>)}
       </TabsList>
-      <TabsContent value="watch" className="mt-4">
+      <TabsContent value="watch" className="mt-3">
         {directPlayer && <div ref={playerPanel} className="mb-4 scroll-mt-24 space-y-2">
-          <InlineWatchOption key={directPlayer.key} title={title} selected={directPlayer} alternatives={playbackOptions} onClose={closePlayer}
+          <InlineWatchOption key={directPlayer.key} title={title} selected={directPlayer} alternatives={playbackOptions} onUnavailable={verification.reject} onClose={closePlayer}
             progressKey={`${contentType}:${contentId}:${directPlayer.scope}`}
             next={next ? { label: `S${next.season} E${next.episode}`, start: goToNext } : undefined} />
           {next && <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={goToNext}>
             <SkipForward className="h-4 w-4" aria-hidden="true" />Next episode · S{next.season} E{next.episode}</Button>}
         </div>}
-        {activePlayer && "embedUrl" in activePlayer && <div ref={playerPanel} className="mb-4 scroll-mt-24 space-y-2">
-          <iframe key={activePlayer.key} src={activePlayer.embedUrl} title={`${title} embedded player`}
-            sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen; picture-in-picture"
-            allowFullScreen referrerPolicy="no-referrer" className="aspect-video w-full rounded-lg bg-black" />
-          <Button type="button" variant="ghost" onClick={closePlayer}>Close player</Button>
-        </div>}
-        {!activePlayer && pendingScope && <p role="status" className="mb-4 text-sm text-muted-foreground">
+        {!directPlayer && pendingScope && <p role="status" className="mb-4 text-sm text-muted-foreground">
           {busy ? "Finding a working stream for the next episode…" : watchCount ? "Choose a server for the next episode." : "No in-app streams found for the next episode."}
         </p>}
         {!busy && !watchCount && !pendingScope && <p className="mb-4 text-sm text-muted-foreground">
           {canSearchDirectory ? "No in-app streams found. Try searching again." : "Choose a season and episode to find more streams."}
         </p>}
-        <ul aria-label="Watch servers" className="space-y-3">
-          {watch.map((link, index) => {
-            const inApp = savedOptions.get(link.id);
-            return <WatchSourceCard key={link.id} server={index + 1} link={link}
-              actions={inApp ? playButton(inApp, index + 1, link.quality) : <WatchSpecChips specs={["Unavailable in-app"]} />} />;
-          })}
-          {directoryWatch.map((file, index) => {
+        <ul aria-label="Watch servers" className="space-y-2">
+          {watch.map((link, index) => <WatchSourceCard key={link.id} server={index + 1} link={link}
+            actions={playButton(verification.playable.get(link.id)!, index + 1, link.quality)} />)}
+          {verifiedDirectory.map((file, index) => {
             const server = watch.length + index + 1;
             const specs = fileSpecs(file);
             const quality = specs.find((spec) => /^\d{3,4}p$/i.test(spec));
             return <WatchSourceCard key={file.url} server={server}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <WatchSpecChips specs={specs} />
-                {playButton(directoryOptions.get(file.url)!, server, quality)}
+                {playButton(verification.playable.get(file.url)!, server, quality)}
               </div>
             </WatchSourceCard>;
           })}
-          {alternateServers.map(({ url, server, embed }) => {
-            return <WatchSourceCard key={url} server={server}>
-              {embed ? <div className="flex flex-wrap items-center justify-between gap-3">
-                <WatchSpecChips specs={["Embedded player"]} />
-                {playButton({ key: url, embedUrl: url }, server)}
-              </div> : <WatchSpecChips specs={watchPlayerOpensAds(url) ? ["Unavailable in-app", "Ad-supported"] : ["Unavailable in-app"]} />}
-            </WatchSourceCard>;
-          })}
-          {working.isChecking && <CheckingMoreCard checked={working.checkedCount} total={working.totalCount} />}
         </ul>
+        {otherLinks.length > 0 && <details key={directoryScope} className="mt-3 rounded-xl border border-border/70 px-3 text-sm">
+          <summary className="cursor-pointer py-3 font-medium">Other links</summary>
+          <p className="mb-2 text-xs text-muted-foreground">External players open in a new tab. Playback is unverified and some sites show ads.</p>
+          <ul className="grid gap-x-4 pb-2 sm:grid-cols-2">{otherLinks.map((url) => <li key={url} className="min-w-0">
+            <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+              className="flex min-h-11 items-center gap-2 border-t border-border/50 text-sm hover:text-primary">
+              <ExternalLink aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{new URL(url).hostname}</span>
+              {watchPlayerOpensAds(url) && <span className="ml-auto text-xs text-muted-foreground">Ad-supported</span>}
+            </a>
+          </li>)}</ul>
+        </details>}
       </TabsContent>
-      <TabsContent value="download" className="mt-4">
-        {directoryFiles.length > 0 && <ul className="mb-3 space-y-3">{directoryFiles.map((file, index) => <WatchSourceCard key={file.url} server={index + 1}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-            <div className="min-w-0 flex-1"><WatchSpecChips specs={["Direct file", ...fileSpecs(file)]} /></div>
+      <TabsContent value="download" className="mt-3">
+        {directoryFiles.length > 0 && <ul className="mb-3 space-y-2">{directoryFiles.map((file, index) => <WatchSourceCard key={file.url} server={index + 1}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 basis-32"><WatchSpecChips specs={["Direct file", ...fileSpecs(file)]} /></div>
             <div className="flex shrink-0">
               <a className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-[0_6px_18px_hsl(0_0%_0%/0.2)] transition-colors duration-200 hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background" href={file.url}
                 target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" download><Download className="h-4 w-4" aria-hidden="true" />Download</a>
             </div>
           </div>
         </WatchSourceCard>)}</ul>}
-        {downloads.length > 0 && <LinkList links={downloads} groupBy={groupBy} className="space-y-3" renderLink={(link, grouped) =>
+        {downloads.length > 0 && <LinkList links={downloads} groupBy={groupBy} className="space-y-2" renderLink={(link, grouped) =>
           <WatchSourceCard key={link.id} server={directoryFiles.length + downloads.indexOf(link) + 1}>
             <ResolveDownloadButton key={evidence.get(link.id)!.checkedAt} initialFiles={evidence.get(link.id)!.downloads}
               onUnavailable={() => working.reject(link)} hideScope={grouped} link={link} identity={identity} />

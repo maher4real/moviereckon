@@ -126,9 +126,9 @@ describe("MovieDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch movie" }));
     const popup = await screen.findByRole("dialog", { name: "Dune: Part Two" });
     fireEvent.mouseDown(await screen.findByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    fireEvent.click(await within(popup).findByRole("button", { name: "Play Server 4 here" }));
-    expect(within(popup).getByTitle("Dune: Part Two embedded player")).toHaveAttribute("src", "https://cinesrc.st/embed/movie/693134");
-    expect(within(popup).queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(within(popup).getByText("Other links"));
+    expect(within(popup).getByRole("link", { name: "cinesrc.st" })).toHaveAttribute("href", "https://cinesrc.st/embed/movie/693134");
+    expect(within(popup).queryByRole("button", { name: /Play Server/ })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Search again" })).toBeInTheDocument();
   });
 

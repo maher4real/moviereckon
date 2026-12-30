@@ -13,11 +13,15 @@ const mocks = vi.hoisted(() => ({
   useWatchlist: vi.fn(),
 }));
 
+const checkTime = new Date().toISOString();
 vi.mock("@/frontend/hooks/useWorkingWatchLinks", () => ({ useWorkingWatchLinks: (links: WatchSourceLink[]) => ({
-  confirmed: links.map((link) => ({ link, check: { checkedAt: "2026-10-24T00:00:00Z", downloads: [] } })),
+  confirmed: links.map((link) => ({ link, check: { checkedAt: checkTime, playable: link.kind === "watch",
+    playbackSources: [{ url: "https://example.com/" + link.id, format: "mp4" }],
+    downloads: link.kind === "download" ? [{url: link.url, filename: "season.zip", contentType: "application/zip"}] : [] } })),
   isChecking: false, isError: false, refresh: vi.fn(), reject: vi.fn(),
 }) }));
 
+vi.mock("@/frontend/lib/probePlayback", () => ({ probePlayback: async (files: unknown[]) => files }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: mocks.useQuery,
   useQueryClient: () => ({ setQueryData: vi.fn() }),
@@ -150,9 +154,9 @@ describe("TVDetail", () => {
     expect(chosen(popup, "Season")).toHaveTextContent("Season 1");
     expect(chosen(popup, "Episode")).toHaveTextContent("1");
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    fireEvent.click(within(popup).getByRole("button", { name: "Play Server 4 here" }));
-    expect(within(popup).getByTitle(/embedded player/)).toHaveAttribute("src", "https://cinesrc.st/embed/tv/321?s=1&e=1&autonext=false");
-    expect(within(popup).queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(within(popup).getByText("Other links"));
+    expect(within(popup).getByRole("link", { name: "cinesrc.st" })).toHaveAttribute("href", "https://cinesrc.st/embed/tv/321?s=1&e=1&autonext=false");
+    expect(within(popup).queryByTitle(/embedded player/)).not.toBeInTheDocument();
     fireEvent.click(within(popup).getByRole("button", { name: "Close" }));
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Season 2" }));
     fireEvent.click(await screen.findByRole("button", { name: "Watch episode 1" }));
@@ -160,8 +164,8 @@ describe("TVDetail", () => {
     await within(second).findByRole("group", { name: "Season" });
     expect(chosen(second, "Season")).toHaveTextContent("Season 2");
     fireEvent.mouseDown(within(second).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
-    fireEvent.click(within(second).getByRole("button", { name: "Play Server 4 here" }));
-    expect(within(second).getByTitle(/embedded player/)).toHaveAttribute("src", "https://cinesrc.st/embed/tv/321?s=2&e=1&autonext=false");
+    fireEvent.click(within(second).getByText("Other links"));
+    expect(within(second).getByRole("link", { name: "cinesrc.st" })).toHaveAttribute("href", "https://cinesrc.st/embed/tv/321?s=2&e=1&autonext=false");
   });
 
   it("lists series watch servers together and keeps the download pack groups", async () => {
@@ -188,6 +192,7 @@ describe("TVDetail", () => {
     fireEvent.mouseDown(within(popup).getByRole("tab", { name: /Watch/ }), { button: 0, ctrlKey: false });
     expect(within(popup).queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
     const servers = within(popup).getByRole("list", { name: "Watch servers" });
+    await within(servers).findByText("Server 3");
     expect(within(servers).getAllByRole("listitem").filter((row) => row.parentElement === servers)).toHaveLength(3);
     expect(within(servers).queryByRole("link")).not.toBeInTheDocument();
     expect(within(servers).getAllByText("S1 · E1")).toHaveLength(2);

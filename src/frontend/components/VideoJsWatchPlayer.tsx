@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Maximize, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { Video, VideoPlayer, VideoSkin } from "@videojs/react/video";
 import { HlsJsVideo } from "@videojs/react/media/hlsjs-video";
@@ -53,10 +53,10 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   const root = useRef<HTMLDivElement>(null);
   const wantsPlayback = useRef(false);
   const stallTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  function clearStall() {
+  const clearStall = useCallback(() => {
     if (stallTimer.current !== null) clearTimeout(stallTimer.current);
     stallTimer.current = null;
-  }
+  }, []);
   useEffect(() => () => {
     if (stallTimer.current !== null) clearTimeout(stallTimer.current);
   }, []);
@@ -69,7 +69,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   const [needsPress, setNeedsPress] = useState(false);
   const [paused, setPaused] = useState(true);
   const lastReport = useRef(0);
-  const playbackProbe = useRef<{ url: string; start: number; reported: boolean } | null>(null);
+  const playbackProbe = useRef<{ url: string; start: number; last: number; reported: boolean } | null>(null);
   const reportFailure = useRef(onFailure);
   useEffect(() => { reportFailure.current = onFailure; });
   useEffect(() => {
@@ -82,15 +82,18 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
   const src = !source ? undefined : playlist ? (manifestUrl?.text === playlist ? manifestUrl.url : undefined) : source.url;
   const sourceUrl = source?.url;
 
-  function requestPlay() {
+  const requestPlay = useCallback(() => {
     const element = video.current;
     if (!element) return;
     wantsPlayback.current = true;
     const started = element.play();
     void started?.then(() => setNeedsPress(false), (failure: unknown) => {
-      if ((failure as { name?: unknown } | null)?.name === "NotAllowedError") setNeedsPress(true);
+      if (video.current !== element) return;
+      const name = (failure as { name?: unknown } | null)?.name;
+      if (name === "NotAllowedError") { clearStall(); wantsPlayback.current = false; setNeedsPress(true); }
+      else if (name === "NotSupportedError" && sourceUrl) reportFailure.current(sourceUrl);
     });
-  }
+  }, [clearStall, sourceUrl]);
 
   function seekBy(seconds: number) {
     const element = video.current;
@@ -106,9 +109,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     if (!src || positionRef.current?.paused) return;
     const start = setTimeout(requestPlay, 0);
     return () => clearTimeout(start);
-    // requestPlay only touches refs and state setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src]);
+  }, [src, positionRef, requestPlay]);
 
   // Some hosts accept the connection and then never send media: no error event
   // fires, so a missing first frame of metadata counts as a failure too. The
@@ -153,9 +154,8 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
       if (tv && (onFrame || event.target === element) && (event.key === "ArrowUp" || event.key === "ArrowDown")) event.stopPropagation();
     };
     target.addEventListener("keydown", onKey, true);
-    // requestPlay and seekBy only touch refs and state setters, so the first render's copies stay valid.
     return () => target.removeEventListener("keydown", onKey, true);
-  }, [tv]);
+  }, [tv, requestPlay]);
 
   if (!source) return null;
   function rememberPosition() {
@@ -184,9 +184,9 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     onPlay: () => { wantsPlayback.current = true; setPaused(false); setNeedsPress(false); watchForStall(); },
     onWaiting: watchForStall,
     onPlaying: () => {
-      clearStall();
+      watchForStall();
       const element = video.current;
-      if (element && playbackProbe.current?.url !== src && src) playbackProbe.current = { url: src, start: element.currentTime, reported: false };
+      if (element && playbackProbe.current?.url !== src && src) playbackProbe.current = { url: src, start: element.currentTime, last: element.currentTime, reported: false };
     },
     onPause: () => {
       wantsPlayback.current = false; setPaused(true); clearStall();
@@ -197,7 +197,15 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
     onTimeUpdate: () => {
       const element = video.current;
       if (!element) return;
+      // A CDN can freeze after "playing" without emitting waiting or error.
+      // Only actual progress earns another stall window.
       const probe = playbackProbe.current;
+      if (probe && probe.url === src && !element.paused && !element.seeking && element.videoWidth > 0 &&
+          element.currentTime !== probe.last) {
+        probe.last = element.currentTime;
+        clearStall();
+        watchForStall();
+      }
       if (probe && probe.url === src && !probe.reported && !element.paused && !element.seeking &&
           element.videoWidth > 0 && element.currentTime > probe.start + 0.2) {
         probe.reported = true;
@@ -226,6 +234,7 @@ export default function VideoJsWatchPlayer({ title, sources, positionRef, onFail
       element.playbackRate = previous.rate;
       if (Number.isFinite(previous.time) && previous.time < element.duration) element.currentTime = previous.time;
       if (!previous.paused && element.paused) requestPlay();
+      if (!needsPress) watchForStall();
     },
   };
   const captions = source.captions?.map((track) => <track key={track.url} src={track.url} kind="subtitles" srcLang={track.language} label={track.label} />);

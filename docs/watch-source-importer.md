@@ -7,7 +7,7 @@ it never scrapes on a viewer request. Video traffic stays with the external host
 
 ## Configuration
 
-Use the existing `MONGODB_URI`, `MONGODB_DB_NAME`, and `TMDB_API_KEY`. Add a separate
+Use the existing `MONGODB_URI`, `MONGODB_DB_NAME`, and `TMDB_API_KEY`. For manual bulk imports, add a separate
 random `CRON_SECRET` of at least 32 characters to the server environment. Never
 use a `NEXT_PUBLIC_` variable for this secret. The optional configuration is:
 
@@ -25,16 +25,17 @@ so discovery uses the published `/sitemap.xml` post indexes, supplemented by the
 are queued. Request timeouts, response size limits and redirect restrictions
 bound fetches. The importer does not execute source scripts or fetch video files.
 
-`vercel.json` declares a [Vercel Schedule](https://vercel.com/docs/schedules) named
-`watch-source-import` that calls the protected GET endpoint every 30 minutes
-(`*/30 * * * *`, UTC). Schedules allow a 15-minute minimum on Hobby, where the
-older Cron Jobs were limited to once a day; Hobby adds up to 15 minutes of jitter,
-which still fits a 30-minute cadence. Keep the schedule name stable: renaming it
-resets its history. The endpoint still checks `Authorization: Bearer CRON_SECRET`
-because it is a public path (it also serves manual `POST` seeding). New static
-schedules start active in production and inactive in Preview. Local development
-does not run schedules automatically; with the Vercel CLI, `vercel schedules invoke
-watch-source-import --local` triggers one run.
+## Hobby plan
+
+Bulk imports and media audits run only on request. The project ships without a
+Vercel schedule or a GitHub Actions timer. On an existing deployment, check
+**Schedules** and disable any old `watch-source-import` trigger. Keep
+`WATCH_IMPORTER_ENABLED` enabled for signed-in, on-demand title searches.
+The protected bulk endpoint still requires `Authorization: Bearer CRON_SECRET`.
+
+The watch panel pauses link checks in hidden tabs and allows one automatic
+renewal per selection. Expired options disappear. Use **Search again** to refresh
+them. The next episode is searched when selected or when autoplay advances.
 
 ## Run and preview
 
@@ -44,7 +45,7 @@ The button calls `POST /api/watch-sources/fetch` using the existing HttpOnly
 user session, a trusted Origin and the AJAX header. It never receives the cron
 secret. The server requires authentication and limits each user to
 six requests per minute. `TMDB_API_KEY` and `MONGODB_URI` are required; `CRON_SECRET`
-is only needed by the scheduled/bearer endpoint below.
+is only needed by the authenticated bulk endpoint below.
 
 Automatic per-title discovery checks previously saved source pages, all cached post sitemap entries, and the configured recent-release index pages. Original and display titles select candidates; IMDb/TMDB identity still determines whether a page belongs to the selected title. Up to 100 matching candidate pages are checked per request; a limit or deadline cutoff reports partial coverage. HDHub's JS search proxy returned 403 to
 server requests during verification. For a title missing from the published indexes, submit
@@ -138,7 +139,7 @@ function deadline and unfinished jobs remain due for the next run.
 Changing `HDHUB_BASE_URL` keeps post identities stable across domain rotations.
 Catalog redirects follow the provider-specific trusted origins described below; unknown domains still require configuration.
 Old pages are periodically refreshed even when they leave the recent-post index.
-Archive URLs enter the durable queue; each scheduled run processes a bounded batch, so initial catalog import completes over multiple runs. Per-title fetch checks matching archive candidates immediately without importing unrelated titles.
+Archive URLs enter the durable queue; each manual run processes a bounded batch, so initial catalog import completes over multiple runs. Per-title fetch checks matching archive candidates immediately without importing unrelated titles.
 Source layout changes may require parser updates, and scraping success does not
 establish whether third-party playback or iframe embedding works.
 
@@ -189,14 +190,18 @@ HDHub uses its archive sitemaps and recent releases. 4KHDHub uses its title sear
 
 ### Frequent new-release sync
 
-Scheduled imports reserve up to 75% of each batch for due recent releases and the remainder for older archive work. Recent matched releases refresh hourly; other matched pages use `WATCH_IMPORT_REFRESH_HOURS`. Failed pages keep their last good data and back off. This prevents a large archive from starving new titles.
+Bulk imports reserve up to 75% of each batch for due recent releases and the remainder for older archive work. Recent matched releases become eligible for refresh hourly; other matched pages use `WATCH_IMPORT_REFRESH_HOURS`. Failed pages keep their last good data and back off. This prevents a large archive from starving new titles.
 
-The Vercel schedule above now provides frequent discovery on every plan. `.github/workflows/watch-sources.yml` remains as an optional 15-minute alternative (for example on a host without Vercel Schedules); do not enable both, as each run would only find the other's lease held. To use it after deploying, configure:
+For a one-off backfill, run **Refresh watch catalogs** manually in GitHub Actions.
+Configure these repository settings first:
 
 - Repository variable `WATCH_IMPORT_ORIGIN`: your deployed HTTPS origin, without a trailing slash.
 - Repository secret `WATCH_IMPORT_CRON_SECRET`: the same value as deployment `CRON_SECRET` (minimum 32 characters).
 
-The workflow is inactive until the origin variable is set. It has no checkout/write permissions and prevents overlapping runs. GitHub schedules can be delayed; discovery is eventual, not instantaneous. Each call runs bounded batches, so a full archive backfill takes multiple runs. Opening a title's popup also searches that title directly, independently of backfill progress.
+The workflow skips runs without an origin, has no checkout or write permissions,
+and prevents overlapping runs. Each call processes bounded batches. A full archive
+backfill takes multiple runs. Opening a watch panel searches that title directly,
+independently of backfill progress.
 
 
 ### Content-wise resolution verification
@@ -221,7 +226,7 @@ WordPress adapters read published release rows, retain quality/codec/size and
 explicit season/episode scope, and exclude navigation, recommendations and trailers.
 Search uses each catalog's public title search and recent pages. Download-prefixed
 post slugs are normalized for candidate selection; a title match alone never
-establishes identity. These catalogs also participate in scheduled imports.
+establishes identity. These catalogs also participate in bulk imports.
 
 | Variable | Default |
 | --- | --- |
@@ -371,7 +376,7 @@ The shared catalog fetcher now allows these exact per-provider origins. HDHub al
 allows numbered `new<N>.hdhub4u.cl` hosts. Unknown TLDs, other catalogs, non-HTTPS
 redirects, and private destinations are not trusted automatically.
 
-All default search, scheduled-import, and preview requests use this fetcher.
+All default search, bulk import, and preview requests use this fetcher.
 Published post/sitemap links are rebased to the configured logical origin before
 parsing, preserving saved post identities and same-origin discovery. A successful
 domain-only move is remembered for five minutes; failures evict it. Requests have a
@@ -387,9 +392,9 @@ match it; this fix does not establish availability for that title. Full-film pla
 and a deployed authenticated search were not verified.
 
 
-### Title index: background work and on-demand search
+### Title index: manual imports and on-demand search
 
-The scheduled importer is what keeps a viewer's search fast. Each run, per catalog:
+A manual bulk import warms the index. Each run, per catalog:
 
 1. Skips the catalog if its last three runs or searches failed (`watch_catalog_state.openUntil`, 15 minutes), and records this run's outcome.
 2. Fetches through the catalog fetcher, which tries the last working domain first and saves any newly working one, so neither runs nor viewers wait on a dead default domain.
